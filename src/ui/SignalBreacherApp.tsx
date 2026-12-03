@@ -1,0 +1,975 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  attackIdToAssetSlot,
+  loadAssetOverrides,
+  persistAssetOverrides,
+  type AssetPackOverrides,
+  type AssetSlotId,
+} from '../assets/assetPackRegistry';
+import { SpriteAtlasLoader } from '../assets/spriteAtlasLoader';
+import { SynthAudio } from '../audio/synthAudio';
+import { RunPhase } from '../domain/breachDomain';
+import {
+  SignalBreacherEngine,
+  type HudSnapshot,
+  type SignalAudioEvent,
+} from '../engine/signalBreacherEngine';
+import {
+  evaluateAchievements,
+  type AchievementDef,
+} from '../persistence/cloudSaveBridge';
+import {
+  clearSaveProfile,
+  fitAspect16By9,
+  loadSaveProfile,
+  persistSaveProfile,
+  type GameSettings,
+  type KeyBindings,
+  type SaveProfile,
+} from '../persistence/settingsStore';
+import { CanvasOverlayRenderer } from '../renderer/canvasOverlayRenderer';
+import { ARENA_HEIGHT, ARENA_WIDTH } from '../renderer/rendererTypes';
+import { WebGL2InstancedSignalRenderer } from '../renderer/webgl2SignalRenderer';
+import { GameMenusOverlay } from './GameMenusOverlay';
+import { RadialUpgradeTreePanel } from './RadialUpgradeTreePanel';
+import { FusionLabModal, LevelChoiceModal } from './RunChoiceAndFusionOverlays';
+import {
+  PauseOverlay,
+  RunSummaryOverlay,
+  TitleOverlay,
+  type ShellMenuKind,
+} from './TitleAndSummaryOverlays';
+
+export const SignalBreacherApp: React.FC = () => {
+  const initialProfileRef = useRef<SaveProfile>(loadSaveProfile());
+
+  const engineRef = useRef<SignalBreacherEngine>(
+    new SignalBreacherEngine(1337, {
+      walletShards: initialProfileRef.current.walletShards,
+      runNumber: initialProfileRef.current.runNumber,
+      bestNodesCleared: initialProfileRef.current.bestNodesCleared,
+      bestShardsInRun: initialProfileRef.current.bestShardsInRun,
+      lifetimeNodesCleared: initialProfileRef.current.lifetimeNodesCleared,
+      victories: initialProfileRef.current.victories,
+      selectedOperatorId: initialProfileRef.current.selectedOperatorId,
+      researchLevels: initialProfileRef.current.researchLevels,
+      codex: initialProfileRef.current.codex,
+    })
+  );
+  const audioRef = useRef<SynthAudio | null>(null);
+
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const [hud, setHud] = useState<HudSnapshot>(() => engineRef.current.getHudSnapshot());
+  const [settings, setSettings] = useState<GameSettings>(() => initialProfileRef.current.settings);
+  const [keyBindings, setKeyBindings] = useState<KeyBindings>(
+    () => initialProfileRef.current.keyBindings
+  );
+  const [unlockedAchievements, setUnlockedAchievements] = useState<string[]>(
+    () => initialProfileRef.current.unlockedAchievements
+  );
+  const [isPaused, setIsPaused] = useState(false);
+  const [fusionLabOpen, setFusionLabOpen] = useState(false);
+  const [activeMenu, setActiveMenu] = useState<ShellMenuKind | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fpsDisplay, setFpsDisplay] = useState(0);
+  const [rendererMode, setRendererMode] = useState<'webgl2' | '2d-fallback'>('webgl2');
+  const [stageSize, setStageSize] = useState<{ width: number; height: number }>(() =>
+    fitAspect16By9(960, 540)
+  );
+  const [toastAchievement, setToastAchievement] = useState<AchievementDef | null>(null);
+  const [migrationBanner, setMigrationBanner] = useState<boolean>(
+    Boolean(initialProfileRef.current.migratedFromV1)
+  );
+  const [assetOverrides, setAssetOverrides] = useState<AssetPackOverrides>(() =>
+    loadAssetOverrides()
+  );
+  const [, setAssetRevision] = useState(0);
+  const spriteAtlasRef = useRef<SpriteAtlasLoader | null>(null);
+  if (!spriteAtlasRef.current) {
+    spriteAtlasRef.current = new SpriteAtlasLoader(assetOverrides);
+  }
+
+  useEffect(() => {
+    const atlas = spriteAtlasRef.current;
+    if (!atlas) return;
+    return atlas.subscribe(() => setAssetRevision((v) => v + 1));
+  }, []);
+
+  useEffect(() => {
+    persistAssetOverrides(assetOverrides);
+    spriteAtlasRef.current?.syncOverrides(assetOverrides);
+    setAssetRevision((v) => v + 1);
+  }, [assetOverrides]);
+
+  const getSlotSrc = useCallback(
+    (slotId: AssetSlotId): string | null =>
+      spriteAtlasRef.current?.getDisplaySrc(slotId) ?? null,
+    []
+  );
+
+  const toggleArtMode = useCallback(() => {
+    setSettings((s) => ({
+      ...s,
+      artMode: s.artMode === 'nanobanana_sprites' ? 'procedural_sdf' : 'nanobanana_sprites',
+    }));
+  }, []);
+
+  // Refs for hot-loop reads without re-mounting RAF
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const keyBindingsRef = useRef(keyBindings);
+  keyBindingsRef.current = keyBindings;
+  const isPausedRef = useRef(isPaused);
+  isPausedRef.current = isPaused;
+  const fusionOpenRef = useRef(fusionLabOpen);
+  fusionOpenRef.current = fusionLabOpen;
+  const activeMenuRef = useRef(activeMenu);
+  activeMenuRef.current = activeMenu;
+  const unlockedRef = useRef(unlockedAchievements);
+  unlockedRef.current = unlockedAchievements;
+
+  const buildCurrentProfile = useCallback(
+    (achievementsOverride?: string[]): SaveProfile => {
+      const persisted = engineRef.current.exportPersistedState();
+      return {
+        version: 2,
+        walletShards: persisted.walletShards,
+        runNumber: persisted.runNumber,
+        bestNodesCleared: persisted.bestNodesCleared,
+        bestShardsInRun: persisted.bestShardsInRun,
+        lifetimeNodesCleared: persisted.lifetimeNodesCleared,
+        victories: persisted.victories,
+        selectedOperatorId: persisted.selectedOperatorId,
+        researchLevels: persisted.researchLevels,
+        codex: persisted.codex,
+        unlockedAchievements: achievementsOverride ?? unlockedRef.current,
+        settings: settingsRef.current,
+        keyBindings: keyBindingsRef.current,
+      };
+    },
+    []
+  );
+
+  const syncAchievementsAndSave = useCallback(() => {
+    const snap = engineRef.current.getHudSnapshot();
+    const persisted = engineRef.current.exportPersistedState();
+    const evalRes = evaluateAchievements({
+      runNumber: persisted.runNumber,
+      nodesClearedThisRun: snap.lastRunSummary?.nodesCleared ?? snap.nodesClearedThisRun,
+      shardsEarnedThisRun: snap.lastRunSummary?.shardsBanked ?? snap.bankedShardsThisRun,
+      lifetimeNodesCleared: persisted.lifetimeNodesCleared,
+      victories: persisted.victories,
+      overdriveVictory:
+        snap.lastRunSummary?.outcome === 'VICTORY' && snap.lastRunSummary.overdriveEnabled,
+      discoveredFusionsCount: persisted.codex.fusions.length,
+      researchLevels: persisted.researchLevels,
+      previouslyUnlocked: unlockedRef.current,
+    });
+
+    if (evalRes.newlyUnlocked.length > 0) {
+      unlockedRef.current = evalRes.unlocked;
+      setUnlockedAchievements(evalRes.unlocked);
+      setToastAchievement(evalRes.newlyUnlocked[evalRes.newlyUnlocked.length - 1]);
+    }
+    persistSaveProfile(buildCurrentProfile(evalRes.unlocked));
+  }, [buildCurrentProfile]);
+
+  useEffect(() => {
+    if (!toastAchievement) return;
+    const t = window.setTimeout(() => setToastAchievement(null), 3600);
+    return () => window.clearTimeout(t);
+  }, [toastAchievement]);
+
+  useEffect(() => {
+    if (!migrationBanner) return;
+    const t = window.setTimeout(() => setMigrationBanner(false), 6000);
+    return () => window.clearTimeout(t);
+  }, [migrationBanner]);
+
+  useEffect(() => {
+    engineRef.current.setVisualPreferences(settings.reducedMotion, settings.screenShakePct);
+    audioRef.current?.setLevels(settings.masterVolume, settings.sfxVolume, settings.muted);
+    persistSaveProfile(buildCurrentProfile());
+  }, [settings, keyBindings, buildCurrentProfile]);
+
+  // Strict 16:9 aspect-lock container sizing
+  useEffect(() => {
+    const updateSize = () => {
+      const el = wrapperRef.current;
+      const padW = settingsRef.current.viewMode === 'theater' || document.fullscreenElement ? 12 : 40;
+      const padH = settingsRef.current.viewMode === 'theater' || document.fullscreenElement ? 12 : 48;
+      const availW = el ? Math.max(320, el.clientWidth - padW) : window.innerWidth - padW;
+      const availH = el ? Math.max(180, el.clientHeight - padH) : window.innerHeight - padH;
+      setStageSize(fitAspect16By9(availW, availH));
+    };
+
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    if (wrapperRef.current) ro.observe(wrapperRef.current);
+    window.addEventListener('resize', updateSize);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', updateSize);
+    };
+  }, [settings.viewMode, isFullscreen]);
+
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
+
+  useEffect(() => {
+    const onBlur = () => {
+      if (
+        settingsRef.current.autoPauseOnBlur &&
+        engineRef.current.getPhase() === RunPhase.ActiveRun
+      ) {
+        setIsPaused(true);
+      }
+    };
+    window.addEventListener('blur', onBlur);
+    return () => window.removeEventListener('blur', onBlur);
+  }, []);
+
+  // Single-mount RAF loop + WebGL2 Instanced Renderer + 2D Diegetic Overlay
+  useEffect(() => {
+    const glCanvas = glCanvasRef.current;
+    const overlayCanvas = overlayCanvasRef.current;
+    if (!glCanvas || !overlayCanvas) return;
+
+    const engine = engineRef.current;
+    engine.setVisualPreferences(
+      settingsRef.current.reducedMotion,
+      settingsRef.current.screenShakePct
+    );
+
+    const webgl = WebGL2InstancedSignalRenderer.tryCreate(glCanvas);
+    setRendererMode(webgl ? 'webgl2' : '2d-fallback');
+
+    const overlayDpr = webgl
+      ? webgl.effectiveDpr
+      : Math.min(2, window.devicePixelRatio || 1);
+    const overlayRenderer = new CanvasOverlayRenderer(overlayDpr);
+    overlayRenderer.syncCanvasBackingSize(overlayCanvas);
+    const overlayCtx = overlayCanvas.getContext('2d');
+
+    const audio = new SynthAudio();
+    audio.setLevels(
+      settingsRef.current.masterVolume,
+      settingsRef.current.sfxVolume,
+      settingsRef.current.muted
+    );
+    audioRef.current = audio;
+
+    // Support ?autostart=1 for automated testing
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1' && engine.getPhase() === RunPhase.Title) {
+      engine.startRun();
+      setHud(engine.getHudSnapshot());
+    }
+
+    const audioEventsBuf: SignalAudioEvent[] = [];
+    let rafId = 0;
+    let lastTs = performance.now();
+    let lastHudPushTs = lastTs;
+    let lastPhase: RunPhase = engine.getPhase();
+    let fpsAccumSec = 0;
+    let fpsFrames = 0;
+
+    const tick = (now: number) => {
+      const rawDt = (now - lastTs) / 1000;
+      lastTs = now;
+      const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+
+      const pausedOrModal =
+        isPausedRef.current || activeMenuRef.current !== null || fusionOpenRef.current;
+      const phaseBefore = engine.getPhase();
+
+      if (!pausedOrModal || phaseBefore === RunPhase.Title) {
+        engine.step(dt);
+      }
+
+      engine.consumeAudioEvents(audioEventsBuf);
+      audio.processEvents(audioEventsBuf);
+
+      const phaseAfter = engine.getPhase();
+      if (phaseAfter !== lastPhase) {
+        lastPhase = phaseAfter;
+        setFusionLabOpen(false);
+        setHud(engine.getHudSnapshot());
+        lastHudPushTs = now;
+        if (phaseAfter === RunPhase.RunSummary) {
+          syncAchievementsAndSave();
+        }
+      } else if (now - lastHudPushTs >= 60) {
+        setHud(engine.getHudSnapshot());
+        lastHudPushTs = now;
+      }
+
+      fpsFrames++;
+      fpsAccumSec += rawDt;
+      if (fpsAccumSec >= 0.5) {
+        setFpsDisplay(Math.round(fpsFrames / fpsAccumSec));
+        fpsFrames = 0;
+        fpsAccumSec = 0;
+      }
+
+      const frame = engine.getRenderFrame();
+      const visualOpts = {
+        highContrastGrid: settingsRef.current.highContrastGrid,
+        screenShakePct: settingsRef.current.screenShakePct,
+        reducedMotion: settingsRef.current.reducedMotion,
+        showFloatingTexts: settingsRef.current.showFloatingTexts,
+        showShortsSafeGuide: settingsRef.current.showShortsSafeGuide,
+        artMode: settingsRef.current.artMode,
+      };
+      const atlas = spriteAtlasRef.current ?? undefined;
+
+      if (webgl) {
+        webgl.syncCanvasBackingSize(glCanvas);
+        webgl.render(frame, visualOpts, dt, atlas);
+      }
+      if (overlayCtx) {
+        overlayRenderer.syncCanvasBackingSize(overlayCanvas);
+        overlayRenderer.renderOverlay(overlayCtx, frame, visualOpts, !webgl, atlas);
+      }
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      webgl?.destroy();
+      audio.destroy();
+      audioRef.current = null;
+    };
+  }, [syncAchievementsAndSave]);
+
+  const startNewRun = useCallback(() => {
+    audioRef.current?.unlock();
+    setIsPaused(false);
+    setFusionLabOpen(false);
+    setActiveMenu(null);
+    engineRef.current.startRun();
+    setHud(engineRef.current.getHudSnapshot());
+    syncAchievementsAndSave();
+  }, [syncAchievementsAndSave]);
+
+  const openUpgradeTree = useCallback(() => {
+    audioRef.current?.unlock();
+    setIsPaused(false);
+    setFusionLabOpen(false);
+    setActiveMenu(null);
+    engineRef.current.openUpgradeTree();
+    setHud(engineRef.current.getHudSnapshot());
+  }, []);
+
+  const returnToTitle = useCallback(() => {
+    setIsPaused(false);
+    setFusionLabOpen(false);
+    setActiveMenu(null);
+    engineRef.current.returnToTitle();
+    setHud(engineRef.current.getHudSnapshot());
+    syncAchievementsAndSave();
+  }, [syncAchievementsAndSave]);
+
+  const purchaseUpgrade = useCallback(
+    (upgradeId: string) => {
+      const res = engineRef.current.purchaseUpgrade(upgradeId);
+      if (res.ok) {
+        audioRef.current?.playUpgradePurchase();
+        setHud(engineRef.current.getHudSnapshot());
+        syncAchievementsAndSave();
+      }
+    },
+    [syncAchievementsAndSave]
+  );
+
+  const handleSelectChoiceOffer = useCallback(
+    (offerId: string, replaceSlotIndex?: number) => {
+      const res = engineRef.current.selectChoiceOffer(offerId, replaceSlotIndex);
+      if (res.ok) {
+        audioRef.current?.playUpgradePurchase();
+        syncAchievementsAndSave();
+      }
+      setHud(engineRef.current.getHudSnapshot());
+    },
+    [syncAchievementsAndSave]
+  );
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (activeMenuRef.current !== null) {
+        if (e.code === 'Escape') setActiveMenu(null);
+        return;
+      }
+
+      if (fusionOpenRef.current) {
+        if (e.code === 'Escape') setFusionLabOpen(false);
+        return;
+      }
+
+      const phase = engineRef.current.getPhase();
+      const keys = keyBindingsRef.current;
+
+      if (phase === RunPhase.Title) {
+        if (e.code === 'Enter' || e.code === 'Space') {
+          e.preventDefault();
+          startNewRun();
+        }
+        return;
+      }
+
+      if (phase === RunPhase.ActiveRun) {
+        const pending = engineRef.current.getPendingChoice();
+        if (pending) {
+          if (e.code === 'Digit1' && pending.offers[0]) {
+            e.preventDefault();
+            handleSelectChoiceOffer(pending.offers[0].offerId);
+            return;
+          }
+          if (e.code === 'Digit2' && pending.offers[1]) {
+            e.preventDefault();
+            handleSelectChoiceOffer(pending.offers[1].offerId);
+            return;
+          }
+          if (e.code === 'Digit3' && pending.offers[2]) {
+            e.preventDefault();
+            handleSelectChoiceOffer(pending.offers[2].offerId);
+            return;
+          }
+          if (e.code === 'KeyF') {
+            e.preventDefault();
+            setFusionLabOpen(true);
+            return;
+          }
+        }
+
+        if (e.code === keys.pause || e.code === 'Escape') {
+          e.preventDefault();
+          setIsPaused((p) => !p);
+          return;
+        }
+        if (e.code === keys.mute) {
+          e.preventDefault();
+          setSettings((s) => ({ ...s, muted: !s.muted }));
+          return;
+        }
+        if (e.code === keys.restart) {
+          e.preventDefault();
+          startNewRun();
+          return;
+        }
+        if (e.code === keys.overclock && !isPausedRef.current && !pending) {
+          e.preventDefault();
+          audioRef.current?.unlock();
+          engineRef.current.triggerOverclockPulse();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [startNewRun, handleSelectChoiceOffer]);
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const rect = stage.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const x = ((e.clientX - rect.left) / rect.width) * ARENA_WIDTH;
+    const y = ((e.clientY - rect.top) / rect.height) * ARENA_HEIGHT;
+    engineRef.current.setCursor(x, y);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    audioRef.current?.unlock();
+    if ((e.target as HTMLElement | null)?.closest('button, a, input, select, textarea, label')) {
+      return;
+    }
+    handlePointerMove(e);
+    if (
+      e.button === 0 &&
+      engineRef.current.getPhase() === RunPhase.ActiveRun &&
+      !isPaused &&
+      activeMenu === null &&
+      !fusionLabOpen &&
+      hud.pendingChoice === null &&
+      hud.pendingReplacementOffer === null
+    ) {
+      engineRef.current.triggerOverclockPulse();
+    }
+  };
+
+  const toggleFullscreen = () => {
+    const el = wrapperRef.current;
+    if (!el) return;
+    if (!document.fullscreenElement) {
+      void el.requestFullscreen?.().catch(() => {});
+    } else {
+      void document.exitFullscreen?.().catch(() => {});
+    }
+  };
+
+  const handleResetSave = () => {
+    clearSaveProfile();
+    engineRef.current.resetSaveProgress();
+    setUnlockedAchievements([]);
+    unlockedRef.current = [];
+    setHud(engineRef.current.getHudSnapshot());
+    setActiveMenu(null);
+  };
+
+  const handleImportProfile = (profile: SaveProfile) => {
+    engineRef.current.hydratePersistedState({
+      walletShards: profile.walletShards,
+      runNumber: profile.runNumber,
+      bestNodesCleared: profile.bestNodesCleared,
+      bestShardsInRun: profile.bestShardsInRun,
+      lifetimeNodesCleared: profile.lifetimeNodesCleared,
+      victories: profile.victories,
+      selectedOperatorId: profile.selectedOperatorId,
+      researchLevels: profile.researchLevels,
+      codex: profile.codex,
+    });
+    setSettings(profile.settings);
+    setKeyBindings(profile.keyBindings);
+    setUnlockedAchievements(profile.unlockedAchievements);
+    unlockedRef.current = profile.unlockedAchievements;
+    persistSaveProfile(profile);
+    setHud(engineRef.current.getHudSnapshot());
+  };
+
+  const coreCritical =
+    hud.phase === RunPhase.ActiveRun && hud.coreIntegrity <= hud.maxCoreIntegrity * 0.3;
+  const canOpenFusion =
+    hud.phase === RunPhase.ActiveRun &&
+    hud.activeAttacks.filter((a) => !a.isFused && a.level >= hud.minFusionLevel).length >= 2;
+
+  return (
+    <div
+      ref={wrapperRef}
+      className="w-full h-screen bg-[#07090E] flex items-center justify-center overflow-hidden"
+    >
+      {/* 16:9 Aspect-Locked Dual-Canvas Stage */}
+      <div
+        ref={stageRef}
+        data-testid="breach-stage"
+        data-renderer={rendererMode}
+        style={{ width: `${stageSize.width}px`, height: `${stageSize.height}px` }}
+        onPointerMove={handlePointerMove}
+        onPointerDown={handlePointerDown}
+        className="relative overflow-hidden rounded-lg border border-slate-800/90 bg-[#0B0E14] shadow-2xl"
+      >
+        <canvas
+          ref={glCanvasRef}
+          data-layer="webgl2"
+          className="absolute inset-0 w-full h-full block pointer-events-none"
+        />
+
+        <canvas
+          ref={overlayCanvasRef}
+          data-layer="overlay"
+          className="absolute inset-0 w-full h-full block pointer-events-none"
+        />
+
+        {/* Peripheral 3-Column Symmetric HUD (ActiveRun) */}
+        {hud.phase === RunPhase.ActiveRun && (
+          <>
+            <div className="absolute inset-x-0 top-0 z-20 pointer-events-none px-3 pt-2">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2">
+                {/* Left Cluster: Stage + Level/XP + FPS */}
+                <div className="min-w-0 flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
+                  <div
+                    data-testid="hud-stage-badge"
+                    className="px-2 py-1 rounded border border-slate-700/75 bg-[#0B0E14]/90 text-slate-200 tabular-nums"
+                  >
+                    S{hud.stageNumber}/6 · LV {hud.runLevel}
+                  </div>
+                  <div className="w-24 h-2.5 rounded-full bg-slate-900 border border-slate-700 overflow-hidden">
+                    <div
+                      className="h-full bg-cyan-400 transition-all duration-100"
+                      style={{
+                        width: `${Math.min(100, Math.round((hud.runXp / Math.max(1, hud.xpToNext)) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                  {hud.combo > 1 && (
+                    <div className="px-1.5 py-0.5 rounded border border-purple-400/50 bg-purple-500/15 text-purple-300 font-bold tabular-nums">
+                      {hud.combo}x
+                    </div>
+                  )}
+                  {settings.showFpsCounter && (
+                    <div className="px-1.5 py-0.5 rounded border border-slate-700/70 bg-[#0B0E14]/90 text-emerald-300 tabular-nums">
+                      {fpsDisplay} FPS
+                    </div>
+                  )}
+                </div>
+
+                {/* Center Column: Breach Core Integrity + Stage/Boss Timer anchored at X = 50% */}
+                <div className="flex flex-col items-center">
+                  <div
+                    data-testid="breach-timer"
+                    className={`px-3.5 py-1 rounded-md border font-mono text-sm font-extrabold tracking-wider tabular-nums ${
+                      coreCritical
+                        ? 'border-rose-500/80 bg-rose-950/85 text-rose-300'
+                        : 'border-cyan-400/45 bg-[#0B0E14]/92 text-cyan-200'
+                    }`}
+                  >
+                    CORE {hud.coreIntegrity}/{hud.maxCoreIntegrity} ·{' '}
+                    <span className="text-slate-300">
+                      {hud.bossActive
+                        ? `BOSS ${hud.bossHp}HP`
+                        : `${hud.stageTimeRemainingSec.toFixed(0)}s`}
+                    </span>
+                  </div>
+                  {hud.bossActive && (
+                    <div className="w-44 h-1.5 mt-1 rounded-full bg-slate-900 border border-rose-500/40 overflow-hidden">
+                      <div
+                        className="h-full bg-rose-500"
+                        style={{
+                          width: `${Math.min(100, Math.round((hud.bossHp / Math.max(1, hud.bossMaxHp)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Right Cluster: Shards, Extract, Fusion, Overclock & Controls */}
+                <div className="min-w-0 flex flex-wrap items-center justify-end gap-1 text-[11px] font-mono pointer-events-auto">
+                  <div className="px-2 py-1 rounded border border-amber-400/40 bg-[#0B0E14]/90 text-amber-300 font-bold tabular-nums pointer-events-none">
+                    {hud.bankedShardsThisRun}B{' '}
+                    <span className="text-slate-400 font-normal">(+{hud.atRiskShardsThisRun}R)</span>
+                  </div>
+
+                  {hud.extractionWindowSec > 0 && (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      data-testid="hud-extract-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        e.currentTarget.blur();
+                        engineRef.current.extractRunNow();
+                        setHud(engineRef.current.getHudSnapshot());
+                        syncAchievementsAndSave();
+                      }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className="px-2 py-1 rounded border border-emerald-400 bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-200 font-bold cursor-pointer tabular-nums"
+                    >
+                      EXTRACT ({hud.extractionWindowSec.toFixed(0)}s)
+                    </button>
+                  )}
+
+                  {canOpenFusion && (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      data-testid="hud-fusion-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        e.currentTarget.blur();
+                        setFusionLabOpen(true);
+                      }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className="px-2 py-1 rounded border border-purple-400/60 bg-purple-500/20 hover:bg-purple-500/35 text-purple-200 font-bold cursor-pointer"
+                    >
+                      FUSE
+                    </button>
+                  )}
+
+                  <div
+                    className={`px-2 py-1 rounded border tabular-nums pointer-events-none ${
+                      hud.overclockReadyRatio >= 0.999
+                        ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200 font-bold'
+                        : 'border-slate-700/70 bg-[#0B0E14]/90 text-slate-400'
+                    }`}
+                  >
+                    {hud.overclockReadyRatio >= 0.999
+                      ? 'OC READY'
+                      : `OC ${hud.overclockCooldownRemaining.toFixed(1)}s`}
+                  </div>
+
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="hud-art-toggle"
+                    title="Switch Art Pipeline (Sprites vs Vector SDF)"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      e.currentTarget.blur();
+                      toggleArtMode();
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className={`px-1.5 py-1 rounded border cursor-pointer font-bold ${
+                      settings.artMode === 'nanobanana_sprites'
+                        ? 'border-amber-400/60 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                        : 'border-cyan-400/50 bg-[#0B0E14]/90 text-cyan-200 hover:border-cyan-300'
+                    }`}
+                  >
+                    {settings.artMode === 'nanobanana_sprites' ? 'SPR' : 'SDF'}
+                  </button>
+
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    title="Toggle Theater View"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      e.currentTarget.blur();
+                      setSettings((s) => ({
+                        ...s,
+                        viewMode: s.viewMode === 'theater' ? 'standard' : 'theater',
+                      }));
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="px-1.5 py-1 rounded border border-slate-700/80 bg-[#0B0E14]/90 hover:border-cyan-400/50 text-slate-300 cursor-pointer"
+                  >
+                    {settings.viewMode === 'theater' ? 'STD' : 'THTR'}
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    title="Toggle Fullscreen"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      e.currentTarget.blur();
+                      toggleFullscreen();
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="px-1.5 py-1 rounded border border-slate-700/80 bg-[#0B0E14]/90 hover:border-cyan-400/50 text-slate-300 cursor-pointer"
+                  >
+                    {isFullscreen ? 'EXIT' : 'FS'}
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    title="Toggle Mute"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      e.currentTarget.blur();
+                      setSettings((s) => ({ ...s, muted: !s.muted }));
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="px-1.5 py-1 rounded border border-slate-700/80 bg-[#0B0E14]/90 hover:border-cyan-400/50 text-slate-300 cursor-pointer"
+                  >
+                    {settings.muted ? 'MUTE' : 'SFX'}
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="hud-pause-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      e.currentTarget.blur();
+                      setIsPaused((p) => !p);
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="px-2 py-1 rounded border border-cyan-400/40 bg-[#0B0E14]/90 hover:bg-cyan-400/20 text-cyan-200 font-bold cursor-pointer"
+                  >
+                    II
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Bottom Peripheral Loadout Dock (4 Active + 2/3 Passive Slots) */}
+            <div className="absolute inset-x-0 bottom-2 z-10 pointer-events-none px-3 flex items-end justify-between text-[10px] font-mono">
+              <div className="flex items-center gap-1.5" data-testid="hud-active-slots">
+                {Array.from({ length: hud.maxActiveSlots }).map((_, i) => {
+                  const atk = hud.activeAttacks[i];
+                  if (!atk) {
+                    return (
+                      <div
+                        key={`empty-a-${i}`}
+                        className="px-2 py-1 rounded border border-slate-800/80 bg-[#0B0E14]/75 text-slate-600"
+                      >
+                        SLOT {i + 1} EMPTY
+                      </div>
+                    );
+                  }
+                  const iconSrc =
+                    settings.artMode === 'nanobanana_sprites'
+                      ? getSlotSrc(attackIdToAssetSlot(atk.definitionId))
+                      : null;
+                  return (
+                    <div
+                      key={atk.instanceId}
+                      className="px-2 py-1 rounded border bg-[#0B0E14]/88 text-slate-200 flex items-center gap-1.5"
+                      style={{ borderColor: `${atk.colorHex}66` }}
+                    >
+                      {iconSrc && (
+                        <img
+                          src={iconSrc}
+                          alt={atk.name}
+                          className="w-4 h-4 rounded object-cover border border-slate-700"
+                        />
+                      )}
+                      <span style={{ color: atk.colorHex }} className="font-bold">
+                        {atk.name}
+                      </span>{' '}
+                      <span className="text-slate-400">
+                        Lv{atk.level} {atk.payload !== 'kinetic' ? `· ${atk.payload.toUpperCase()}` : ''}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-1.5" data-testid="hud-passive-slots">
+                {Array.from({ length: hud.maxPassiveSlots }).map((_, i) => {
+                  const p = hud.passives[i];
+                  return (
+                    <div
+                      key={`pas-${i}`}
+                      className={`px-2 py-1 rounded border bg-[#0B0E14]/85 ${
+                        p
+                          ? 'border-emerald-400/45 text-emerald-300'
+                          : 'border-slate-800/80 text-slate-600'
+                      }`}
+                    >
+                      {p ? `${p.name} Lv${p.level}` : `PASSIVE ${i + 1}`}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* Phase Overlays */}
+        {hud.phase === RunPhase.Title && (
+          <TitleOverlay
+            hud={hud}
+            artMode={settings.artMode}
+            getSlotSrc={getSlotSrc}
+            onToggleArtMode={toggleArtMode}
+            onSelectOperator={(opId) => {
+              engineRef.current.setSelectedOperator(opId);
+              setHud(engineRef.current.getHudSnapshot());
+              syncAchievementsAndSave();
+            }}
+            onToggleOverdrive={(enabled) => {
+              engineRef.current.setOverdriveEnabled(enabled);
+              setHud(engineRef.current.getHudSnapshot());
+            }}
+            onStartRun={startNewRun}
+            onOpenUpgradeTree={openUpgradeTree}
+            onOpenMenu={(m) => setActiveMenu(m)}
+          />
+        )}
+
+        {hud.phase === RunPhase.ActiveRun &&
+          (hud.pendingChoice !== null || hud.pendingReplacementOffer !== null) &&
+          !fusionLabOpen &&
+          !isPaused &&
+          activeMenu === null && (
+            <LevelChoiceModal
+              hud={hud}
+              artMode={settings.artMode}
+              getSlotSrc={getSlotSrc}
+              onSelectOffer={handleSelectChoiceOffer}
+              onReroll={() => {
+                engineRef.current.rerollChoiceOffers();
+                setHud(engineRef.current.getHudSnapshot());
+              }}
+              onSalvage={() => {
+                engineRef.current.salvageChoiceOffers();
+                setHud(engineRef.current.getHudSnapshot());
+              }}
+              onOpenFusionLab={() => setFusionLabOpen(true)}
+              onCancelReplacement={() => {
+                engineRef.current.cancelReplacementPrompt();
+                setHud(engineRef.current.getHudSnapshot());
+              }}
+            />
+          )}
+
+        {hud.phase === RunPhase.ActiveRun && fusionLabOpen && (
+          <FusionLabModal
+            hud={hud}
+            artMode={settings.artMode}
+            getSlotSrc={getSlotSrc}
+            onConfirmFusion={(a, b) => {
+              const res = engineRef.current.performFusion(a, b);
+              if (res.ok) {
+                audioRef.current?.playUpgradePurchase();
+                setHud(engineRef.current.getHudSnapshot());
+                syncAchievementsAndSave();
+              }
+              return res;
+            }}
+            onClose={() => setFusionLabOpen(false)}
+          />
+        )}
+
+        {hud.phase === RunPhase.ActiveRun && isPaused && activeMenu === null && (
+          <PauseOverlay
+            onResume={() => setIsPaused(false)}
+            onRestart={startNewRun}
+            onOpenMenu={(m) => setActiveMenu(m)}
+            onReturnToTitle={returnToTitle}
+          />
+        )}
+
+        {hud.phase === RunPhase.RunSummary && (
+          <RunSummaryOverlay
+            hud={hud}
+            onOpenUpgradeTree={openUpgradeTree}
+            onLaunchNextRun={startNewRun}
+            onReturnToTitle={returnToTitle}
+          />
+        )}
+
+        {hud.phase === RunPhase.UpgradeTree && (
+          <RadialUpgradeTreePanel
+            hud={hud}
+            graph={engineRef.current.graph}
+            onPurchaseUpgrade={purchaseUpgrade}
+            onLaunchNextRun={startNewRun}
+            onReturnToTitle={returnToTitle}
+          />
+        )}
+
+        {activeMenu !== null && (
+          <GameMenusOverlay
+            menu={activeMenu}
+            settings={settings}
+            keyBindings={keyBindings}
+            profileSnapshot={buildCurrentProfile()}
+            assetOverrides={assetOverrides}
+            getSlotSrc={getSlotSrc}
+            onClose={() => setActiveMenu(null)}
+            onUpdateSettings={(patch) => setSettings((s) => ({ ...s, ...patch }))}
+            onUpdateKeyBindings={(next) => setKeyBindings(next)}
+            onUpdateAssetOverrides={setAssetOverrides}
+            onResetSave={handleResetSave}
+            onImportProfile={handleImportProfile}
+          />
+        )}
+
+        {migrationBanner && (
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg border border-cyan-400/50 bg-[#0B0E14]/95 text-xs font-mono text-cyan-200 shadow-xl pointer-events-none">
+            Legacy v1 save migrated to v2: 100% of spent Shards refunded to your wallet!
+          </div>
+        )}
+
+        {toastAchievement && (
+          <div className="absolute bottom-11 right-4 z-50 px-4 py-2.5 rounded-lg border border-amber-400/60 bg-[#0B0E14]/95 shadow-xl pointer-events-none">
+            <div className="text-[10px] font-mono uppercase tracking-widest text-amber-400">
+              Achievement Unlocked · {toastAchievement.tier}
+            </div>
+            <div className="text-sm font-bold text-slate-100">{toastAchievement.title}</div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

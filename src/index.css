@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --sb-bg: #0b0e14;
+  --sb-cyan: #22d3ee;
+  --sb-amber: #f59e0b;
+  --sb-crimson: #f43f5e;
+  --sb-purple: #c084fc;
+  --sb-emerald: #10b981;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background-color: var(--sb-bg);
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom crisp obsidian scrollbars */
+.sb-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.sb-scroll::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.6);
+}
+
+.sb-scroll::-webkit-scrollbar-thumb {
+  background: rgba(34, 211, 238, 0.28);
+  border-radius: 3px;
+}
+
+.sb-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(34, 211, 238, 0.5);
+}
+
+/* Range sliders without generic glow */
+input[type="range"].sb-range {
+  accent-color: #22d3ee;
+}

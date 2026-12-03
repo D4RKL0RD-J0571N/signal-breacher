@@ -1,0 +1,517 @@
+import { kindNumToAssetSlot } from '../assets/assetPackRegistry';
+import type { SpriteAtlasLoader } from '../assets/spriteAtlasLoader';
+import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
+  type EngineRenderFrame,
+  type RenderVisualOptions,
+} from './rendererTypes';
+
+export class CanvasOverlayRenderer {
+  private readonly dpr: number;
+
+  constructor(dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1)) {
+    this.dpr = dpr;
+  }
+
+  syncCanvasBackingSize(canvas: HTMLCanvasElement): void {
+    const w = Math.round(ARENA_WIDTH * this.dpr);
+    const h = Math.round(ARENA_HEIGHT * this.dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+  }
+
+  renderOverlay(
+    ctx: CanvasRenderingContext2D,
+    frame: EngineRenderFrame,
+    options: RenderVisualOptions,
+    includeFallbackArena: boolean,
+    spriteAtlas?: SpriteAtlasLoader
+  ): void {
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+
+    const useSprites = options.artMode === 'nanobanana_sprites' && Boolean(spriteAtlas);
+
+    if (includeFallbackArena) {
+      this.drawFallbackArena(ctx, frame, options);
+    }
+
+    ctx.save();
+    ctx.translate(frame.shakeX, frame.shakeY);
+
+    // 00. Optional NanoBanana Circuit Floor Backdrop
+    if (useSprites && spriteAtlas) {
+      const floorImg = spriteAtlas.getDrawable('arena_backdrop');
+      if (floorImg) {
+        ctx.save();
+        ctx.globalAlpha = 0.44;
+        ctx.drawImage(floorImg, 0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+        ctx.restore();
+      }
+    }
+
+    // 0. Breach Core Integrity Ring & Shield Aura
+    if (frame.phase === 'ActiveRun') {
+      const coreRatio = Math.max(0, frame.coreIntegrity / Math.max(1, frame.maxCoreIntegrity));
+      const critical = coreRatio <= 0.3;
+
+      ctx.beginPath();
+      ctx.arc(frame.coreX, frame.coreY, frame.coreRadius + 9, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(
+        frame.coreX,
+        frame.coreY,
+        frame.coreRadius + 9,
+        -Math.PI * 0.5,
+        -Math.PI * 0.5 + Math.PI * 2 * coreRatio
+      );
+      ctx.strokeStyle = critical ? '#F43F5E' : '#22D3EE';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      if (frame.coreShieldTimer > 0) {
+        ctx.beginPath();
+        ctx.arc(frame.coreX, frame.coreY, frame.coreRadius + 16, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.72)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
+
+    // 0b. Corruptor Tether Beams to Breach Core
+    const tethers = frame.corruptorTethers;
+    for (let i = 0; i < tethers.count; i++) {
+      const ch = tethers.chargeRatio[i];
+      ctx.beginPath();
+      ctx.moveTo(tethers.x[i], tethers.y[i]);
+      ctx.lineTo(frame.coreX, frame.coreY);
+      ctx.strokeStyle = `rgba(251, 113, 133, ${0.22 + ch * 0.68})`;
+      ctx.lineWidth = 1 + ch * 2.5;
+      ctx.stroke();
+    }
+
+    // 0c. Armed Mines trigger perimeters & Sprite Entity Pass (when NanoBanana mode active)
+    const projs = frame.projectiles;
+    for (let i = 0; i < projs.count; i++) {
+      if (projs.ptype[i] === 1) {
+        ctx.beginPath();
+        ctx.arc(projs.x[i], projs.y[i], projs.radius[i] * 0.55, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.32)';
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
+    if (useSprites && spriteAtlas) {
+      // Shards
+      const shardImg = spriteAtlas.getDrawable('data_shard');
+      if (shardImg) {
+        const shards = frame.shards;
+        for (let i = 0; i < shards.count; i++) {
+          const size = shards.radius[i] * 2.8;
+          ctx.save();
+          ctx.translate(shards.x[i], shards.y[i]);
+          ctx.rotate(shards.rotation[i]);
+          ctx.drawImage(shardImg, -size * 0.5, -size * 0.5, size, size);
+          ctx.restore();
+        }
+      }
+
+      // Projectiles & Mines
+      for (let i = 0; i < projs.count; i++) {
+        const pImg = spriteAtlas.getDrawable(projs.ptype[i] === 1 ? 'null_mine' : 'rail_dart');
+        if (!pImg) continue;
+        const size = projs.ptype[i] === 1 ? 26 : 24;
+        ctx.save();
+        ctx.translate(projs.x[i], projs.y[i]);
+        ctx.rotate(projs.rotation[i]);
+        ctx.drawImage(pImg, -size * 0.5, -size * 0.5, size, size);
+        ctx.restore();
+      }
+
+      // Nodes, Core & Boss
+      const nodesForSprite = frame.nodes;
+      for (let i = 0; i < nodesForSprite.count; i++) {
+        const slotId = kindNumToAssetSlot(
+          nodesForSprite.kind[i],
+          Boolean(nodesForSprite.isBoss[i]),
+          Boolean(nodesForSprite.isElite[i])
+        );
+        const img = spriteAtlas.getDrawable(slotId);
+        if (!img) continue;
+        const size = nodesForSprite.radius[i] * 2.4;
+        ctx.save();
+        ctx.globalAlpha = nodesForSprite.alpha[i];
+        ctx.translate(nodesForSprite.x[i], nodesForSprite.y[i]);
+        ctx.rotate(nodesForSprite.rotation[i]);
+        ctx.drawImage(img, -size * 0.5, -size * 0.5, size, size);
+        if (nodesForSprite.r[i] + nodesForSprite.g[i] + nodesForSprite.b[i] >= 2.85) {
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = nodesForSprite.alpha[i] * 0.65;
+          ctx.drawImage(img, -size * 0.5, -size * 0.5, size, size);
+        }
+        ctx.restore();
+      }
+    }
+
+    // 1. Enemy HP rings, Elite Auras, Status indicators & Corruptor proximity charge
+    const nodes = frame.nodes;
+    for (let i = 0; i < nodes.count; i++) {
+      if (nodes.dissolving[i]) continue;
+      const nx = nodes.x[i];
+      const ny = nodes.y[i];
+      const nr = nodes.radius[i];
+      const hp = nodes.hpRatio[i];
+
+      if (hp < 0.99) {
+        ctx.beginPath();
+        ctx.arc(nx, ny, Math.max(4, nr * 0.56), -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * hp);
+        ctx.strokeStyle = 'rgba(224, 242, 254, 0.78)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      if (nodes.isElite[i]) {
+        ctx.beginPath();
+        ctx.arc(nx, ny, 115, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(129, 140, 248, 0.16)';
+        ctx.setLineDash([6, 6]);
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Status indicators
+      if (nodes.shocked[i]) {
+        ctx.beginPath();
+        ctx.arc(nx, ny, nr + 4, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.75)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+      if (nodes.burning[i]) {
+        ctx.beginPath();
+        ctx.arc(nx + nr * 0.5, ny - nr * 0.5, 3, 0, Math.PI * 2);
+        ctx.fillStyle = '#FB923C';
+        ctx.fill();
+      }
+      if (nodes.corrupted[i]) {
+        ctx.beginPath();
+        ctx.arc(nx - nr * 0.5, ny - nr * 0.5, 3, 0, Math.PI * 2);
+        ctx.fillStyle = '#C084FC';
+        ctx.fill();
+      }
+
+      const charge = nodes.corruptorCharge[i];
+      if (charge > 0.01) {
+        ctx.beginPath();
+        ctx.arc(nx, ny, nr + 8, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * charge);
+        ctx.strokeStyle = '#FB7185';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+    }
+
+    // 1b. Boss Nullifier Telegraphs
+    if (frame.bossActive) {
+      if (frame.bossShielded) {
+        ctx.beginPath();
+        ctx.arc(frame.bossX, frame.bossY, 44, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(129, 140, 248, 0.82)';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      } else if (frame.bossExposed) {
+        ctx.beginPath();
+        ctx.arc(frame.bossX, frame.bossY, 46, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.9)';
+        ctx.setLineDash([6, 4]);
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = '700 10px ui-monospace, monospace';
+        ctx.fillStyle = '#67E8F9';
+        ctx.textAlign = 'center';
+        ctx.fillText('EXPOSED (1.6x)', frame.bossX, frame.bossY - 52);
+      }
+
+      if (frame.bossChannelRatio > 0.08) {
+        ctx.beginPath();
+        ctx.moveTo(frame.bossX, frame.bossY);
+        ctx.lineTo(frame.coreX, frame.coreY);
+        ctx.strokeStyle = `rgba(244, 63, 94, ${0.25 + frame.bossChannelRatio * 0.7})`;
+        ctx.lineWidth = 1.5 + frame.bossChannelRatio * 3.5;
+        ctx.stroke();
+      }
+    }
+
+    // 2. Autonomous Orbital Drones
+    const drones = frame.drones;
+    const droneImg = useSprites && spriteAtlas ? spriteAtlas.getDrawable('escort_drone') : null;
+    for (let i = 0; i < drones.count; i++) {
+      const dx = drones.x[i];
+      const dy = drones.y[i];
+      const dr = drones.radius[i];
+
+      ctx.beginPath();
+      ctx.arc(dx, dy, dr, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(16, 185, 129, 0.22)';
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+
+      if (droneImg) {
+        ctx.save();
+        ctx.translate(dx, dy);
+        ctx.rotate(drones.angle[i]);
+        ctx.drawImage(droneImg, -12, -12, 24, 24);
+        ctx.restore();
+      } else {
+        ctx.beginPath();
+        for (let v = 0; v < 6; v++) {
+          const a = drones.angle[i] + (v * Math.PI) / 3;
+          const px = dx + Math.cos(a) * 7;
+          const py = dy + Math.sin(a) * 7;
+          if (v === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.35)';
+        ctx.fill();
+        ctx.strokeStyle = '#34D399';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
+
+    // 3. Overclock recharge ring around cursor when recharging
+    if (frame.phase === 'ActiveRun' && frame.overclockReadyRatio < 0.999) {
+      ctx.beginPath();
+      ctx.arc(
+        frame.cursorX,
+        frame.cursorY,
+        14,
+        -Math.PI * 0.5,
+        -Math.PI * 0.5 + Math.PI * 2 * frame.overclockReadyRatio
+      );
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.78)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    // 4. Floating +Shard / combat texts
+    if (options.showFloatingTexts) {
+      const fts = frame.floatingTexts;
+      ctx.font = '700 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < fts.count; i++) {
+        ctx.globalAlpha = fts.alpha[i];
+        ctx.fillStyle = '#07090E';
+        ctx.fillText(fts.text[i], fts.x[i] + 1, fts.y[i] + 1);
+        ctx.fillStyle = fts.color[i];
+        ctx.fillText(fts.text[i], fts.x[i], fts.y[i]);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.restore();
+
+    // 5. Optional 9:16 TikTok / Shorts Safe-Zone Guide (304px centered corridor)
+    if (options.showShortsSafeGuide) {
+      const corridorW = 304;
+      const x0 = (ARENA_WIDTH - corridorW) * 0.5;
+      ctx.fillStyle = 'rgba(7, 9, 14, 0.42)';
+      ctx.fillRect(0, 0, x0, ARENA_HEIGHT);
+      ctx.fillRect(x0 + corridorW, 0, x0, ARENA_HEIGHT);
+
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x0 + 0.5, 0.5, corridorW - 1, ARENA_HEIGHT - 1);
+      ctx.setLineDash([]);
+
+      ctx.font = '600 10px ui-monospace, monospace';
+      ctx.fillStyle = 'rgba(103, 232, 249, 0.8)';
+      ctx.textAlign = 'center';
+      ctx.fillText('9:16 SHORTS SAFE ZONE (304px)', ARENA_WIDTH * 0.5, 526);
+    }
+
+    ctx.restore();
+  }
+
+  private drawFallbackArena(
+    ctx: CanvasRenderingContext2D,
+    frame: EngineRenderFrame,
+    options: RenderVisualOptions
+  ): void {
+    ctx.fillStyle = options.highContrastGrid ? '#07090E' : '#0B0E14';
+    ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+
+    ctx.save();
+    ctx.translate(frame.shakeX, frame.shakeY);
+
+    ctx.strokeStyle = options.highContrastGrid
+      ? 'rgba(148, 163, 184, 0.14)'
+      : 'rgba(148, 163, 184, 0.06)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = 0; x <= ARENA_WIDTH; x += 40) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, ARENA_HEIGHT);
+    }
+    for (let y = 0; y <= ARENA_HEIGHT; y += 40) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(ARENA_WIDTH, y);
+    }
+    ctx.stroke();
+
+    const nodes = frame.nodes;
+    for (let i = 0; i < nodes.count; i++) {
+      ctx.save();
+      ctx.globalAlpha = nodes.alpha[i];
+      ctx.translate(nodes.x[i], nodes.y[i]);
+      ctx.rotate(nodes.rotation[i]);
+      const r = nodes.radius[i];
+      const kind = Math.round(nodes.kind[i]);
+
+      ctx.beginPath();
+      if (kind === 0) {
+        ctx.rect(-r * 0.86, -r * 0.86, r * 1.72, r * 1.72);
+        ctx.fillStyle = 'rgba(34, 211, 238, 0.25)';
+        ctx.strokeStyle = '#67E8F9';
+      } else if (kind === 1) {
+        for (let v = 0; v < 6; v++) {
+          const a = (v * Math.PI) / 3;
+          if (v === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(49, 46, 129, 0.72)';
+        ctx.strokeStyle = '#818CF8';
+      } else if (kind === 2) {
+        for (let v = 0; v < 3; v++) {
+          const a = (v * Math.PI * 2) / 3;
+          if (v === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.28)';
+        ctx.strokeStyle = '#FDE68A';
+      } else if (kind === 5) {
+        for (let v = 0; v < 8; v++) {
+          const a = (v * Math.PI) / 4;
+          if (v === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fillStyle = nodes.isBoss[i]
+          ? 'rgba(244, 63, 94, 0.35)'
+          : 'rgba(34, 211, 238, 0.28)';
+        ctx.strokeStyle = nodes.isBoss[i] ? '#FDA4AF' : '#67E8F9';
+      } else {
+        ctx.moveTo(0, -r);
+        ctx.lineTo(r, 0);
+        ctx.lineTo(0, r);
+        ctx.lineTo(-r, 0);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.32)';
+        ctx.strokeStyle = '#FDA4AF';
+      }
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const projs = frame.projectiles;
+    for (let i = 0; i < projs.count; i++) {
+      ctx.save();
+      ctx.translate(projs.x[i], projs.y[i]);
+      ctx.rotate(projs.rotation[i]);
+      ctx.fillStyle = `rgb(${Math.round(projs.r[i] * 255)}, ${Math.round(
+        projs.g[i] * 255
+      )}, ${Math.round(projs.b[i] * 255)})`;
+      if (projs.ptype[i] === 1) {
+        ctx.beginPath();
+        ctx.arc(0, 0, 6, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillRect(-8, -3, 16, 6);
+      }
+      ctx.restore();
+    }
+
+    const shards = frame.shards;
+    for (let i = 0; i < shards.count; i++) {
+      ctx.save();
+      ctx.translate(shards.x[i], shards.y[i]);
+      ctx.rotate(shards.rotation[i]);
+      const r = shards.radius[i];
+      ctx.beginPath();
+      ctx.moveTo(0, -r);
+      ctx.lineTo(r, 0);
+      ctx.lineTo(0, r);
+      ctx.lineTo(-r, 0);
+      ctx.closePath();
+      ctx.fillStyle = shards.g[i] > 0.8 ? '#FEF08A' : '#F59E0B';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    const sw = frame.shockwaves;
+    for (let i = 0; i < sw.count; i++) {
+      ctx.beginPath();
+      ctx.arc(sw.x[i], sw.y[i], sw.radius[i], 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${Math.round(sw.r[i] * 255)}, ${Math.round(
+        sw.g[i] * 255
+      )}, ${Math.round(sw.b[i] * 255)}, ${sw.alpha[i]})`;
+      ctx.lineWidth = sw.thickness[i];
+      ctx.stroke();
+    }
+
+    const arcs = frame.arcs;
+    for (let i = 0; i < arcs.count; i++) {
+      ctx.beginPath();
+      ctx.moveTo(arcs.x1[i], arcs.y1[i]);
+      ctx.lineTo(arcs.jitterX[i], arcs.jitterY[i]);
+      ctx.lineTo(arcs.x2[i], arcs.y2[i]);
+      ctx.strokeStyle = `rgba(192, 132, 252, ${arcs.alpha[i]})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    if (frame.phase === 'ActiveRun') {
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.arc(frame.cursorX, frame.cursorY, frame.vacuumRadius, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.42)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.beginPath();
+      ctx.arc(frame.cursorX, frame.cursorY, frame.scannerRadius, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(34, 211, 238, 0.06)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(frame.cursorX, frame.cursorY, 3, 0, Math.PI * 2);
+      ctx.fillStyle = '#E0F2FE';
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+}
