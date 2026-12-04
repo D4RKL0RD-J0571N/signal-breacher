@@ -6,8 +6,9 @@ import {
 } from '../assets/assetPackRegistry';
 import { OPERATOR_DEFINITIONS } from '../domain/rogueliteContent';
 import type { HudSnapshot } from '../engine/signalBreacherEngine';
+import { useI18n } from '../i18n/i18n';
 
-export type ShellMenuKind = 'settings' | 'controls' | 'codex' | 'cloud' | 'assets' | 'credits';
+export type ShellMenuKind = 'settings' | 'controls' | 'codex' | 'cloud' | 'credits';
 
 interface TitleOverlayProps {
   hud: HudSnapshot;
@@ -19,6 +20,7 @@ interface TitleOverlayProps {
   onStartRun: () => void;
   onOpenUpgradeTree: () => void;
   onOpenMenu: (menu: ShellMenuKind) => void;
+  onOpenStudio: () => void;
 }
 
 export const TitleOverlay: React.FC<TitleOverlayProps> = ({
@@ -31,7 +33,9 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   onStartRun,
   onOpenUpgradeTree,
   onOpenMenu,
+  onOpenStudio,
 }) => {
+  const { t } = useI18n();
   const selectedOp =
     OPERATOR_DEFINITIONS.find((o) => o.id === hud.selectedOperatorId) ?? OPERATOR_DEFINITIONS[0];
   const emblemSrc = artMode === 'nanobanana_sprites' ? getSlotSrc('title_emblem') : null;
@@ -42,7 +46,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
       <div className="w-full flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-400">
         <div className="flex items-center gap-2">
           <span className="px-2.5 py-1 rounded border border-slate-700/70 bg-[#0B0E14]/90 text-cyan-300 tracking-wider">
-            ROGUELITE BREACH PROTOCOL // WEBGL2
+            {t('titleBadge')}
           </span>
           <button
             type="button"
@@ -103,7 +107,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               SIGNAL BREACHER
             </h1>
             <div className="text-[10px] font-mono tracking-[0.24em] text-slate-400">
-              DEFEND THE CORE · FORGE MODULAR BUILDS · BREAK THE SOVEREIGN
+              {t('titleTagline')}
             </div>
           </div>
         </div>
@@ -147,7 +151,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                   <div className="flex items-center justify-between text-[10px] font-mono mb-0.5">
                     <span style={{ color: op.accentHex }}>{op.name.split(' ')[0]}</span>
                     <span className="text-slate-400">
-                      {unlocked ? `${op.maxCoreIntegrity}HP` : 'LOCKED'}
+                      {unlocked ? `${op.maxCoreIntegrity}HP` : t('titleLocked')}
                     </span>
                   </div>
                   <div className="text-[11px] font-semibold text-slate-200 truncate">
@@ -185,7 +189,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
             }}
             className="px-6 py-2 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-sm tracking-wide transition cursor-pointer shadow-lg shadow-cyan-500/20"
           >
-            Enter Breach (Run #{hud.runNumber + 1})
+            {t('titleEnterBreach', { run: hud.runNumber + 1 })}
           </button>
 
           <button
@@ -198,10 +202,10 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
             }}
             className="px-4 py-2 rounded-lg border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 font-semibold text-sm transition cursor-pointer"
           >
-            Research Lattice ({hud.unlockedNodes}/20)
+            {t('titleResearchLattice', { count: hud.unlockedNodes })}
           </button>
 
-          {hud.researchProfile.overdriveUnlocked && (
+          {hud.researchProfile.overdriveUnlocked ? (
             <label className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-xs font-mono text-rose-200 cursor-pointer">
               <input
                 type="checkbox"
@@ -209,22 +213,37 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                 onChange={(e) => onToggleOverdrive(e.target.checked)}
                 className="accent-rose-500"
               />
-              OVERDRIVE (+30% Threat / +50% Boss Bounty)
+              {hud.overdriveEnabled ? t('titleOverdriveActive') : t('titleOverdriveEnable')}
             </label>
+          ) : (
+            <span className="px-2.5 py-1.5 rounded-lg border border-slate-800 bg-slate-950/70 text-[10px] font-mono text-slate-500">
+              {t('titleOverdriveLocked')}
+            </span>
           )}
         </div>
       </div>
 
       {/* Bottom shell navigation bar */}
       <div className="flex flex-wrap items-center justify-center gap-2">
+        <button
+          type="button"
+          tabIndex={-1}
+          data-testid="open-studio-btn"
+          onClick={(e) => {
+            e.currentTarget.blur();
+            onOpenStudio();
+          }}
+          className="px-3.5 py-1.5 rounded-md border border-purple-400/50 bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 text-xs font-medium transition cursor-pointer"
+        >
+          {t('titleStudioEditor')}
+        </button>
         {(
           [
-            ['assets', 'Asset Replacer'],
-            ['codex', 'Discovery Codex'],
-            ['settings', 'Settings'],
-            ['controls', 'Controls'],
-            ['cloud', 'Cloud Save & Achievements'],
-            ['credits', 'Credits'],
+            ['codex', t('titleCodex')],
+            ['settings', t('titleSettings')],
+            ['controls', t('titleControls')],
+            ['cloud', t('titleCloudSave')],
+            ['credits', t('titleCredits')],
           ] as Array<[ShellMenuKind, string]>
         ).map(([key, label]) => (
           <button
@@ -236,11 +255,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               e.currentTarget.blur();
               onOpenMenu(key);
             }}
-            className={`px-3.5 py-1.5 rounded-md border text-xs font-medium transition cursor-pointer ${
-              key === 'assets'
-                ? 'border-purple-400/50 bg-purple-500/15 hover:bg-purple-500/25 text-purple-200'
-                : 'border-slate-700/80 bg-[#0B0E14]/90 hover:border-cyan-400/50 hover:text-cyan-200 text-slate-300'
-            }`}
+            className="px-3.5 py-1.5 rounded-md border border-slate-700/80 bg-[#0B0E14]/90 hover:border-cyan-400/50 hover:text-cyan-200 text-slate-300 text-xs font-medium transition cursor-pointer"
           >
             {label}
           </button>
@@ -254,6 +269,7 @@ interface PauseOverlayProps {
   onResume: () => void;
   onRestart: () => void;
   onOpenMenu: (menu: ShellMenuKind) => void;
+  onOpenStudio: () => void;
   onReturnToTitle: () => void;
 }
 
@@ -261,16 +277,18 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
   onResume,
   onRestart,
   onOpenMenu,
+  onOpenStudio,
   onReturnToTitle,
 }) => {
+  const { t } = useI18n();
   return (
     <div
       className="absolute inset-0 z-30 flex items-center justify-center bg-[#07090E]/82 select-none"
       data-testid="pause-overlay"
     >
       <div className="w-80 rounded-xl border border-cyan-400/30 bg-[#0B0E14] p-6 shadow-2xl text-center">
-        <div className="text-xs font-mono tracking-widest text-cyan-400 mb-1">SYSTEM SUSPENDED</div>
-        <h2 className="text-xl font-bold text-slate-100 mb-5">Breach Paused</h2>
+        <div className="text-xs font-mono tracking-widest text-cyan-400 mb-1">{t('pauseTag')}</div>
+        <h2 className="text-xl font-bold text-slate-100 mb-5">{t('pauseTitle')}</h2>
 
         <div className="flex flex-col gap-2.5">
           <button
@@ -283,7 +301,7 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
             }}
             className="w-full py-2 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-sm transition cursor-pointer"
           >
-            Resume Breach
+            {t('pauseResume')}
           </button>
           <button
             type="button"
@@ -294,7 +312,7 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
             }}
             className="w-full py-2 rounded-lg border border-slate-700 bg-slate-900/90 hover:border-cyan-400/50 text-slate-200 text-sm font-medium transition cursor-pointer"
           >
-            Restart Run
+            {t('pauseRestart')}
           </button>
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -306,7 +324,7 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
               }}
               className="py-1.5 rounded-lg border border-slate-700 bg-slate-900/80 hover:border-cyan-400/40 text-slate-300 text-xs font-medium cursor-pointer"
             >
-              Settings
+              {t('titleSettings')}
             </button>
             <button
               type="button"
@@ -317,7 +335,7 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
               }}
               className="py-1.5 rounded-lg border border-slate-700 bg-slate-900/80 hover:border-cyan-400/40 text-slate-300 text-xs font-medium cursor-pointer"
             >
-              Controls
+              {t('titleControls')}
             </button>
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -330,18 +348,19 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
               }}
               className="py-1.5 rounded-lg border border-slate-700 bg-slate-900/80 hover:border-cyan-400/40 text-slate-300 text-xs font-medium cursor-pointer"
             >
-              Discovery Codex
+              {t('titleCodex')}
             </button>
             <button
               type="button"
               tabIndex={-1}
+              data-testid="pause-studio-btn"
               onClick={(e) => {
                 e.currentTarget.blur();
-                onOpenMenu('assets');
+                onOpenStudio();
               }}
               className="py-1.5 rounded-lg border border-purple-400/40 bg-purple-500/10 hover:bg-purple-500/20 text-purple-200 text-xs font-medium cursor-pointer"
             >
-              Asset Replacer
+              {t('titleStudioEditor')}
             </button>
           </div>
           <button
@@ -353,7 +372,7 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
             }}
             className="w-full py-2 mt-1 rounded-lg border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-semibold cursor-pointer"
           >
-            Abandon &amp; Return to Title
+            {t('pauseAbandon')}
           </button>
         </div>
       </div>
@@ -363,6 +382,8 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
 
 interface RunSummaryOverlayProps {
   hud: HudSnapshot;
+  artMode: ArtRenderMode;
+  getSlotSrc: (slotId: AssetSlotId) => string | null;
   onOpenUpgradeTree: () => void;
   onLaunchNextRun: () => void;
   onReturnToTitle: () => void;
@@ -370,12 +391,22 @@ interface RunSummaryOverlayProps {
 
 export const RunSummaryOverlay: React.FC<RunSummaryOverlayProps> = ({
   hud,
+  artMode,
+  getSlotSrc,
   onOpenUpgradeTree,
   onLaunchNextRun,
   onReturnToTitle,
 }) => {
+  const { t } = useI18n();
   const summary = hud.lastRunSummary;
   if (!summary) return null;
+
+  const outcomeLabel =
+    summary.outcome === 'VICTORY'
+      ? t('summaryOutcomeVictory')
+      : summary.outcome === 'EXTRACTION'
+      ? t('summaryOutcomeExtraction')
+      : t('summaryOutcomeDefeat');
 
   const badgeClass =
     summary.outcome === 'VICTORY'
@@ -396,45 +427,69 @@ export const RunSummaryOverlay: React.FC<RunSummaryOverlayProps> = ({
               {summary.operatorName} · Sector 0{summary.stageReached}/06 · Lv {summary.levelReached}
             </div>
             <h2 className="text-2xl font-bold text-slate-100">
-              Run #{summary.runNumber} — {summary.outcome}
+              Run #{summary.runNumber} — {outcomeLabel}
             </h2>
           </div>
           <span
             data-testid="summary-outcome-badge"
             className={`px-3 py-1 rounded-full text-xs font-mono font-bold border ${badgeClass}`}
           >
-            {summary.outcome}
+            {outcomeLabel}
           </span>
         </div>
 
         {summary.failureReason && (
           <div className="mb-3 rounded-lg border border-rose-500/40 bg-rose-950/35 px-3 py-2 text-xs text-rose-200">
-            <span className="font-mono font-bold text-rose-300">CORE COMPROMISED: </span>
-            {summary.failureReason}. Run build reset; Codex discoveries and banked shards retained.
+            <span className="font-mono font-bold text-rose-300">{t('summaryCoreCompromised')}: </span>
+            {summary.failureReason}
           </div>
         )}
 
+        <div
+          data-testid="summary-debrief-comms"
+          className="mb-3 rounded-lg border bg-slate-900/70 px-3 py-2 flex items-center gap-2.5"
+          style={{ borderColor: `${summary.debriefComms.accentHex}45` }}
+        >
+          {artMode === 'nanobanana_sprites' &&
+            getSlotSrc(summary.debriefComms.portraitSlot) && (
+              <img
+                src={getSlotSrc(summary.debriefComms.portraitSlot) ?? undefined}
+                alt={summary.debriefComms.callsign}
+                className="w-9 h-9 rounded border border-slate-700 object-cover shrink-0"
+              />
+            )}
+          <div className="min-w-0 text-xs leading-snug">
+            <div
+              className="font-mono font-bold text-[10px]"
+              style={{ color: summary.debriefComms.accentHex }}
+            >
+              {summary.debriefComms.callsign}
+            </div>
+            <div className="text-slate-200">{summary.debriefComms.text}</div>
+          </div>
+        </div>
+
         <div className="grid grid-cols-4 gap-2.5 mb-3">
           <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2.5">
-            <div className="text-[10px] font-mono text-slate-400">CLEARED</div>
+            <div className="text-[10px] font-mono text-slate-400">{t('summaryCleared')}</div>
             <div className="text-lg font-bold text-cyan-300 tabular-nums">
               {summary.nodesCleared}
             </div>
           </div>
           <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2.5">
-            <div className="text-[10px] font-mono text-slate-400">BANKED</div>
+            <div className="text-[10px] font-mono text-slate-400">{t('summaryBanked')}</div>
             <div className="text-lg font-bold text-amber-400 tabular-nums">
               +{summary.shardsBanked}
             </div>
           </div>
           <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2.5">
-            <div className="text-[10px] font-mono text-slate-400">LOST</div>
-            <div className="text-lg font-bold text-rose-400 tabular-nums">
-              -{summary.shardsLost}
+            <div className="text-[10px] font-mono text-slate-400">{t('summaryPeakCombo')}</div>
+            <div className="text-lg font-bold text-purple-300 tabular-nums">
+              {summary.peakCombo}x
             </div>
           </div>
           <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2.5">
-            <div className="text-[10px] font-mono text-slate-400">WALLET</div>
+            <div className="text-[10px] font-mono text-slate-400">{t('summaryWallet')}</div>
             <div className="text-lg font-bold text-amber-300 tabular-nums">
               {hud.walletShards}
             </div>
@@ -480,7 +535,7 @@ export const RunSummaryOverlay: React.FC<RunSummaryOverlayProps> = ({
             }}
             className="w-full py-2.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-sm transition cursor-pointer"
           >
-            Open Research Lattice ({hud.unlockedNodes}/20)
+            {t('titleResearchLattice', { count: hud.unlockedNodes })}
           </button>
 
           <div className="grid grid-cols-2 gap-2">
@@ -494,7 +549,7 @@ export const RunSummaryOverlay: React.FC<RunSummaryOverlayProps> = ({
               }}
               className="py-2 rounded-lg border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 font-semibold text-xs transition cursor-pointer"
             >
-              Launch Run #{summary.runNumber + 1}
+              {t('summaryNextRun')} (#{summary.runNumber + 1})
             </button>
             <button
               type="button"
@@ -505,7 +560,7 @@ export const RunSummaryOverlay: React.FC<RunSummaryOverlayProps> = ({
               }}
               className="py-2 rounded-lg border border-slate-700 bg-slate-900/80 hover:border-slate-500 text-slate-300 font-medium text-xs transition cursor-pointer"
             >
-              Choose Operator / Title
+              {t('summaryReturnTitle')}
             </button>
           </div>
         </div>

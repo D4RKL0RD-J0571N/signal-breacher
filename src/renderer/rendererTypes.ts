@@ -1,11 +1,26 @@
 import type { ArtRenderMode } from '../assets/assetPackRegistry';
+import type { DecorationProp } from '../decorations/decorationRegistry';
 import type { RunPhase } from '../domain/breachDomain';
+import type {
+  FloatingTextView,
+  LightningArcFxView,
+  ParticleFxView,
+  ShockwaveFxView,
+} from '../effects/effectsTypes';
+import type { ShaderConfig } from '../shaders/shaderConfig';
 
-export const ARENA_WIDTH = 960;
-export const ARENA_HEIGHT = 540;
+export type {
+  FloatingTextView,
+  LightningArcFxView,
+  ParticleFxView,
+  ShockwaveFxView,
+};
+
+export const ARENA_WIDTH = 1280;
+export const ARENA_HEIGHT = 720;
 export const CORE_X = ARENA_WIDTH * 0.5;
 export const CORE_Y = ARENA_HEIGHT * 0.5;
-export const CORE_RADIUS = 28;
+export const CORE_RADIUS = 30;
 
 export interface SignalNodeSoAView {
   count: number;
@@ -49,29 +64,24 @@ export interface ProjectileSoAView {
   r: Float32Array;
   g: Float32Array;
   b: Float32Array;
-  ptype: Uint8Array; // 0 = dart, 1 = mine, 2 = fire zone
+  ptype: Uint8Array; // 0 = dart, 1 = mine, 2 = fire zone, 3 = enemy void bolt
 }
 
-export interface ShockwaveFxView {
-  count: number;
-  x: Float32Array;
-  y: Float32Array;
-  radius: Float32Array;
-  thickness: Float32Array;
-  r: Float32Array;
-  g: Float32Array;
-  b: Float32Array;
-  alpha: Float32Array;
-}
-
-export interface LightningArcFxView {
+export interface DiveTelegraphView {
   count: number;
   x1: Float32Array;
   y1: Float32Array;
   x2: Float32Array;
   y2: Float32Array;
-  jitterX: Float32Array;
-  jitterY: Float32Array;
+  ratio: Float32Array;
+}
+
+export interface FlightTrailView {
+  count: number;
+  x1: Float32Array;
+  y1: Float32Array;
+  x2: Float32Array;
+  y2: Float32Array;
   r: Float32Array;
   g: Float32Array;
   b: Float32Array;
@@ -84,15 +94,6 @@ export interface DroneFxView {
   y: Float32Array;
   radius: Float32Array;
   angle: Float32Array;
-}
-
-export interface FloatingTextView {
-  count: number;
-  x: Float32Array;
-  y: Float32Array;
-  alpha: Float32Array;
-  text: string[];
-  color: string[];
 }
 
 export interface CorruptorTetherView {
@@ -109,6 +110,9 @@ export interface RenderVisualOptions {
   showFloatingTexts: boolean;
   showShortsSafeGuide: boolean;
   artMode: ArtRenderMode;
+  shaderConfig?: ShaderConfig;
+  decorations?: readonly DecorationProp[];
+  showDecorations?: boolean;
 }
 
 export interface EngineRenderFrame {
@@ -140,7 +144,10 @@ export interface EngineRenderFrame {
   projectiles: ProjectileSoAView;
   shockwaves: ShockwaveFxView;
   arcs: LightningArcFxView;
+  particles: ParticleFxView;
   drones: DroneFxView;
   floatingTexts: FloatingTextView;
   corruptorTethers: CorruptorTetherView;
+  diveTelegraphs: DiveTelegraphView;
+  flightTrails: FlightTrailView;
 }

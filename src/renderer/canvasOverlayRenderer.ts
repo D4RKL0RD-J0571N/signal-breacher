@@ -1,5 +1,7 @@
 import { kindNumToAssetSlot } from '../assets/assetPackRegistry';
 import type { SpriteAtlasLoader } from '../assets/spriteAtlasLoader';
+import { renderDecorations } from '../decorations/decorationRenderer';
+import { rgbToRgbaCss } from '../utils/color';
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
@@ -9,6 +11,7 @@ import {
 
 export class CanvasOverlayRenderer {
   private readonly dpr: number;
+  private animTimeSec = 0;
 
   constructor(dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1)) {
     this.dpr = dpr;
@@ -28,13 +31,16 @@ export class CanvasOverlayRenderer {
     frame: EngineRenderFrame,
     options: RenderVisualOptions,
     includeFallbackArena: boolean,
-    spriteAtlas?: SpriteAtlasLoader
+    spriteAtlas?: SpriteAtlasLoader,
+    dt = 0.016
   ): void {
+    this.animTimeSec += dt;
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
 
     const useSprites = options.artMode === 'nanobanana_sprites' && Boolean(spriteAtlas);
+    const showDecor = options.showDecorations !== false && Boolean(options.decorations?.length);
 
     if (includeFallbackArena) {
       this.drawFallbackArena(ctx, frame, options);
@@ -43,7 +49,7 @@ export class CanvasOverlayRenderer {
     ctx.save();
     ctx.translate(frame.shakeX, frame.shakeY);
 
-    // 00. Optional NanoBanana Circuit Floor Backdrop
+    // 00. Optional NanoBanana Circuit Floor Backdrop & Below-Grid Orbital Props
     if (useSprites && spriteAtlas) {
       const floorImg = spriteAtlas.getDrawable('arena_backdrop');
       if (floorImg) {
@@ -52,6 +58,27 @@ export class CanvasOverlayRenderer {
         ctx.drawImage(floorImg, 0, 0, ARENA_WIDTH, ARENA_HEIGHT);
         ctx.restore();
       }
+    }
+
+    if (showDecor && options.decorations) {
+      renderDecorations(
+        ctx,
+        options.decorations,
+        'below_grid',
+        this.animTimeSec,
+        useSprites,
+        spriteAtlas,
+        options.reducedMotion
+      );
+      renderDecorations(
+        ctx,
+        options.decorations,
+        'above_grid',
+        this.animTimeSec,
+        useSprites,
+        spriteAtlas,
+        options.reducedMotion
+      );
     }
 
     // 0. Breach Core Integrity Ring & Shield Aura
@@ -86,7 +113,7 @@ export class CanvasOverlayRenderer {
       }
     }
 
-    // 0b. Corruptor Tether Beams to Breach Core
+    // 0b. Corruptor Tether Beams, Dive Telegraphs & Squadron Flight Trails
     const tethers = frame.corruptorTethers;
     for (let i = 0; i < tethers.count; i++) {
       const ch = tethers.chargeRatio[i];
@@ -96,6 +123,34 @@ export class CanvasOverlayRenderer {
       ctx.strokeStyle = `rgba(251, 113, 133, ${0.22 + ch * 0.68})`;
       ctx.lineWidth = 1 + ch * 2.5;
       ctx.stroke();
+    }
+
+    if (!options.reducedMotion) {
+      const trails = frame.flightTrails;
+      ctx.lineWidth = 1.6;
+      for (let i = 0; i < trails.count; i++) {
+        ctx.beginPath();
+        ctx.moveTo(trails.x1[i], trails.y1[i]);
+        ctx.lineTo(trails.x2[i], trails.y2[i]);
+        ctx.strokeStyle = `rgba(${Math.round(trails.r[i] * 255)}, ${Math.round(
+          trails.g[i] * 255
+        )}, ${Math.round(trails.b[i] * 255)}, ${trails.alpha[i]})`;
+        ctx.stroke();
+      }
+    }
+
+    const tels = frame.diveTelegraphs;
+    if (tels.count > 0) {
+      ctx.setLineDash([5, 5]);
+      for (let i = 0; i < tels.count; i++) {
+        ctx.beginPath();
+        ctx.moveTo(tels.x1[i], tels.y1[i]);
+        ctx.lineTo(tels.x2[i], tels.y2[i]);
+        ctx.strokeStyle = `rgba(251, 146, 60, ${0.25 + tels.ratio[i] * 0.55})`;
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
     }
 
     // 0c. Armed Mines trigger perimeters & Sprite Entity Pass (when NanoBanana mode active)
@@ -127,11 +182,17 @@ export class CanvasOverlayRenderer {
         }
       }
 
-      // Projectiles & Mines
+      // Projectiles, Mines & Enemy Void Bolts
       for (let i = 0; i < projs.count; i++) {
-        const pImg = spriteAtlas.getDrawable(projs.ptype[i] === 1 ? 'null_mine' : 'rail_dart');
+        const pSlot =
+          projs.ptype[i] === 1
+            ? 'null_mine'
+            : projs.ptype[i] === 3
+              ? 'void_bolt'
+              : 'rail_dart';
+        const pImg = spriteAtlas.getDrawable(pSlot);
         if (!pImg) continue;
-        const size = projs.ptype[i] === 1 ? 26 : 24;
+        const size = projs.ptype[i] === 1 ? 26 : projs.ptype[i] === 3 ? 22 : 24;
         ctx.save();
         ctx.translate(projs.x[i], projs.y[i]);
         ctx.rotate(projs.rotation[i]);
@@ -290,6 +351,18 @@ export class CanvasOverlayRenderer {
         ctx.lineWidth = 1.5;
         ctx.stroke();
       }
+
+      // Subtle directional nose sightline indicating drone facing toward threat/Core
+      const noseX = dx + Math.cos(drones.angle[i]) * 14;
+      const noseY = dy + Math.sin(drones.angle[i]) * 14;
+      const tipX = dx + Math.cos(drones.angle[i]) * 19;
+      const tipY = dy + Math.sin(drones.angle[i]) * 19;
+      ctx.beginPath();
+      ctx.moveTo(noseX, noseY);
+      ctx.lineTo(tipX, tipY);
+      ctx.strokeStyle = 'rgba(103, 232, 249, 0.68)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
     }
 
     // 3. Overclock recharge ring around cursor when recharging
@@ -325,9 +398,9 @@ export class CanvasOverlayRenderer {
 
     ctx.restore();
 
-    // 5. Optional 9:16 TikTok / Shorts Safe-Zone Guide (304px centered corridor)
+    // 5. Optional 9:16 TikTok / Shorts Safe-Zone Guide (405px centered corridor on 1280x720)
     if (options.showShortsSafeGuide) {
-      const corridorW = 304;
+      const corridorW = Math.round((ARENA_HEIGHT * 9) / 16);
       const x0 = (ARENA_WIDTH - corridorW) * 0.5;
       ctx.fillStyle = 'rgba(7, 9, 14, 0.42)';
       ctx.fillRect(0, 0, x0, ARENA_HEIGHT);
@@ -342,7 +415,7 @@ export class CanvasOverlayRenderer {
       ctx.font = '600 10px ui-monospace, monospace';
       ctx.fillStyle = 'rgba(103, 232, 249, 0.8)';
       ctx.textAlign = 'center';
-      ctx.fillText('9:16 SHORTS SAFE ZONE (304px)', ARENA_WIDTH * 0.5, 526);
+      ctx.fillText(`9:16 SHORTS SAFE ZONE (${corridorW}px)`, ARENA_WIDTH * 0.5, ARENA_HEIGHT - 14);
     }
 
     ctx.restore();
@@ -444,6 +517,14 @@ export class CanvasOverlayRenderer {
         ctx.beginPath();
         ctx.arc(0, 0, 6, 0, Math.PI * 2);
         ctx.fill();
+      } else if (projs.ptype[i] === 3) {
+        ctx.beginPath();
+        ctx.moveTo(9, 0);
+        ctx.lineTo(0, 5);
+        ctx.lineTo(-9, 0);
+        ctx.lineTo(0, -5);
+        ctx.closePath();
+        ctx.fill();
       } else {
         ctx.fillRect(-8, -3, 16, 6);
       }
@@ -487,6 +568,14 @@ export class CanvasOverlayRenderer {
       ctx.strokeStyle = `rgba(192, 132, 252, ${arcs.alpha[i]})`;
       ctx.lineWidth = 2;
       ctx.stroke();
+    }
+
+    const pts = frame.particles;
+    for (let i = 0; i < pts.count; i++) {
+      ctx.beginPath();
+      ctx.arc(pts.x[i], pts.y[i], pts.radius[i], 0, Math.PI * 2);
+      ctx.fillStyle = rgbToRgbaCss(pts.r[i], pts.g[i], pts.b[i], pts.alpha[i]);
+      ctx.fill();
     }
 
     if (frame.phase === 'ActiveRun') {

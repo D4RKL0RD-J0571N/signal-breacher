@@ -7,13 +7,23 @@ import {
   type AssetSlotId,
 } from '../assets/assetPackRegistry';
 import { SpriteAtlasLoader } from '../assets/spriteAtlasLoader';
+import { MusicEngine, type MusicMood } from '../audio/musicEngine';
 import { SynthAudio } from '../audio/synthAudio';
+import {
+  DECORATION_KIND_META,
+  type DecorationKind,
+  type DecorationProp,
+} from '../decorations/decorationRegistry';
 import { RunPhase } from '../domain/breachDomain';
+import { InGameEditorOverlay } from '../editor/InGameEditorOverlay';
+import { loadDecorations, persistDecorations } from '../editor/modPackCodec';
 import {
   SignalBreacherEngine,
   type HudSnapshot,
   type SignalAudioEvent,
 } from '../engine/signalBreacherEngine';
+import { I18nProvider, translate } from '../i18n/i18n';
+import type { TranslationDictionary } from '../i18n/types';
 import {
   evaluateAchievements,
   type AchievementDef,
@@ -33,6 +43,7 @@ import { WebGL2InstancedSignalRenderer } from '../renderer/webgl2SignalRenderer'
 import { GameMenusOverlay } from './GameMenusOverlay';
 import { RadialUpgradeTreePanel } from './RadialUpgradeTreePanel';
 import { FusionLabModal, LevelChoiceModal } from './RunChoiceAndFusionOverlays';
+import { StoryBeatOverlay } from './StoryBeatOverlay';
 import {
   PauseOverlay,
   RunSummaryOverlay,
@@ -57,6 +68,8 @@ export const SignalBreacherApp: React.FC = () => {
     })
   );
   const audioRef = useRef<SynthAudio | null>(null);
+  const musicRef = useRef<MusicEngine | null>(null);
+  const musicMoodPreviewRef = useRef<MusicMood | null>(null);
 
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -74,11 +87,14 @@ export const SignalBreacherApp: React.FC = () => {
   const [isPaused, setIsPaused] = useState(false);
   const [fusionLabOpen, setFusionLabOpen] = useState(false);
   const [activeMenu, setActiveMenu] = useState<ShellMenuKind | null>(null);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [placingDecorationKind, setPlacingDecorationKind] = useState<DecorationKind | null>(null);
+  const [decorations, setDecorations] = useState<DecorationProp[]>(() => loadDecorations());
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [fpsDisplay, setFpsDisplay] = useState(0);
   const [rendererMode, setRendererMode] = useState<'webgl2' | '2d-fallback'>('webgl2');
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>(() =>
-    fitAspect16By9(960, 540)
+    fitAspect16By9(ARENA_WIDTH, ARENA_HEIGHT)
   );
   const [toastAchievement, setToastAchievement] = useState<AchievementDef | null>(null);
   const [migrationBanner, setMigrationBanner] = useState<boolean>(
@@ -129,8 +145,18 @@ export const SignalBreacherApp: React.FC = () => {
   fusionOpenRef.current = fusionLabOpen;
   const activeMenuRef = useRef(activeMenu);
   activeMenuRef.current = activeMenu;
+  const studioOpenRef = useRef(studioOpen);
+  studioOpenRef.current = studioOpen;
+  const placingDecorationKindRef = useRef(placingDecorationKind);
+  placingDecorationKindRef.current = placingDecorationKind;
+  const decorationsRef = useRef(decorations);
+  decorationsRef.current = decorations;
   const unlockedRef = useRef(unlockedAchievements);
   unlockedRef.current = unlockedAchievements;
+
+  useEffect(() => {
+    persistDecorations(decorations);
+  }, [decorations]);
 
   const buildCurrentProfile = useCallback(
     (achievementsOverride?: string[]): SaveProfile => {
@@ -191,8 +217,17 @@ export const SignalBreacherApp: React.FC = () => {
   }, [migrationBanner]);
 
   useEffect(() => {
-    engineRef.current.setVisualPreferences(settings.reducedMotion, settings.screenShakePct);
+    engineRef.current.setVisualPreferences(
+      settings.reducedMotion,
+      settings.screenShakePct,
+      settings.shaderConfig.particleDensity
+    );
+    engineRef.current.setStoryBeatsEnabled(!settings.skipStoryBeats);
+    engineRef.current.setLocale(settings.locale);
+    setHud(engineRef.current.getHudSnapshot());
     audioRef.current?.setLevels(settings.masterVolume, settings.sfxVolume, settings.muted);
+    musicRef.current?.setLevels(settings.masterVolume, settings.musicVolume, settings.muted);
+    musicRef.current?.setStyle(settings.musicStyle);
     persistSaveProfile(buildCurrentProfile());
   }, [settings, keyBindings, buildCurrentProfile]);
 
@@ -245,8 +280,11 @@ export const SignalBreacherApp: React.FC = () => {
     const engine = engineRef.current;
     engine.setVisualPreferences(
       settingsRef.current.reducedMotion,
-      settingsRef.current.screenShakePct
+      settingsRef.current.screenShakePct,
+      settingsRef.current.shaderConfig.particleDensity
     );
+    engine.setStoryBeatsEnabled(!settingsRef.current.skipStoryBeats);
+    engine.setLocale(settingsRef.current.locale);
 
     const webgl = WebGL2InstancedSignalRenderer.tryCreate(glCanvas);
     setRendererMode(webgl ? 'webgl2' : '2d-fallback');
@@ -266,10 +304,19 @@ export const SignalBreacherApp: React.FC = () => {
     );
     audioRef.current = audio;
 
-    // Support ?autostart=1 for automated testing
+    const music = new MusicEngine();
+    music.setLevels(
+      settingsRef.current.masterVolume,
+      settingsRef.current.musicVolume,
+      settingsRef.current.muted
+    );
+    music.setStyle(settingsRef.current.musicStyle);
+    musicRef.current = music;
+
+    // Support ?autostart=1 for automated testing (suppresses story beat unless ?story=1)
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1' && engine.getPhase() === RunPhase.Title) {
-      engine.startRun();
+      engine.startRun(undefined, undefined, { suppressStoryBeat: params.get('story') !== '1' });
       setHud(engine.getHudSnapshot());
     }
 
@@ -278,6 +325,7 @@ export const SignalBreacherApp: React.FC = () => {
     let lastTs = performance.now();
     let lastHudPushTs = lastTs;
     let lastPhase: RunPhase = engine.getPhase();
+    let lastStoryBeatActive = Boolean(engine.getPendingStoryBeat());
     let fpsAccumSec = 0;
     let fpsFrames = 0;
 
@@ -287,27 +335,49 @@ export const SignalBreacherApp: React.FC = () => {
       const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
 
       const pausedOrModal =
-        isPausedRef.current || activeMenuRef.current !== null || fusionOpenRef.current;
+        isPausedRef.current ||
+        activeMenuRef.current !== null ||
+        fusionOpenRef.current ||
+        studioOpenRef.current ||
+        placingDecorationKindRef.current !== null;
       const phaseBefore = engine.getPhase();
 
       if (!pausedOrModal || phaseBefore === RunPhase.Title) {
         engine.step(dt);
+      } else if (studioOpenRef.current) {
+        engine.effects.step(dt, true);
       }
 
       engine.consumeAudioEvents(audioEventsBuf);
       audio.processEvents(audioEventsBuf);
 
       const phaseAfter = engine.getPhase();
-      if (phaseAfter !== lastPhase) {
+      const storyActiveAfter = Boolean(engine.getPendingStoryBeat());
+      const musicSnap = engine.getHudSnapshot();
+      const autoMood: MusicMood =
+        phaseAfter === RunPhase.Title
+          ? 'title'
+          : phaseAfter === RunPhase.RunSummary || phaseAfter === RunPhase.UpgradeTree
+            ? 'summary'
+            : musicSnap.bossActive
+              ? 'boss'
+              : musicSnap.coreIntegrity <= musicSnap.maxCoreIntegrity * 0.3
+                ? 'critical'
+                : 'combat';
+      music.setMood(musicMoodPreviewRef.current ?? autoMood);
+      music.setPaused(pausedOrModal && !studioOpenRef.current);
+
+      if (phaseAfter !== lastPhase || storyActiveAfter !== lastStoryBeatActive) {
         lastPhase = phaseAfter;
+        lastStoryBeatActive = storyActiveAfter;
         setFusionLabOpen(false);
-        setHud(engine.getHudSnapshot());
+        setHud(musicSnap);
         lastHudPushTs = now;
         if (phaseAfter === RunPhase.RunSummary) {
           syncAchievementsAndSave();
         }
       } else if (now - lastHudPushTs >= 60) {
-        setHud(engine.getHudSnapshot());
+        setHud(musicSnap);
         lastHudPushTs = now;
       }
 
@@ -327,6 +397,9 @@ export const SignalBreacherApp: React.FC = () => {
         showFloatingTexts: settingsRef.current.showFloatingTexts,
         showShortsSafeGuide: settingsRef.current.showShortsSafeGuide,
         artMode: settingsRef.current.artMode,
+        shaderConfig: settingsRef.current.shaderConfig,
+        decorations: decorationsRef.current,
+        showDecorations: settingsRef.current.showDecorations,
       };
       const atlas = spriteAtlasRef.current ?? undefined;
 
@@ -336,7 +409,7 @@ export const SignalBreacherApp: React.FC = () => {
       }
       if (overlayCtx) {
         overlayRenderer.syncCanvasBackingSize(overlayCanvas);
-        overlayRenderer.renderOverlay(overlayCtx, frame, visualOpts, !webgl, atlas);
+        overlayRenderer.renderOverlay(overlayCtx, frame, visualOpts, !webgl, atlas, dt);
       }
 
       rafId = window.requestAnimationFrame(tick);
@@ -347,15 +420,23 @@ export const SignalBreacherApp: React.FC = () => {
       window.cancelAnimationFrame(rafId);
       webgl?.destroy();
       audio.destroy();
+      music.destroy();
       audioRef.current = null;
+      musicRef.current = null;
     };
   }, [syncAchievementsAndSave]);
 
   const startNewRun = useCallback(() => {
     audioRef.current?.unlock();
+    musicRef.current?.unlock();
+    musicMoodPreviewRef.current = null;
     setIsPaused(false);
     setFusionLabOpen(false);
     setActiveMenu(null);
+    setStudioOpen(false);
+    setPlacingDecorationKind(null);
+    engineRef.current.setStoryBeatsEnabled(!settingsRef.current.skipStoryBeats);
+    engineRef.current.setLocale(settingsRef.current.locale);
     engineRef.current.startRun();
     setHud(engineRef.current.getHudSnapshot());
     syncAchievementsAndSave();
@@ -363,17 +444,24 @@ export const SignalBreacherApp: React.FC = () => {
 
   const openUpgradeTree = useCallback(() => {
     audioRef.current?.unlock();
+    musicRef.current?.unlock();
+    musicMoodPreviewRef.current = null;
     setIsPaused(false);
     setFusionLabOpen(false);
     setActiveMenu(null);
+    setStudioOpen(false);
+    setPlacingDecorationKind(null);
     engineRef.current.openUpgradeTree();
     setHud(engineRef.current.getHudSnapshot());
   }, []);
 
   const returnToTitle = useCallback(() => {
+    musicMoodPreviewRef.current = null;
     setIsPaused(false);
     setFusionLabOpen(false);
     setActiveMenu(null);
+    setStudioOpen(false);
+    setPlacingDecorationKind(null);
     engineRef.current.returnToTitle();
     setHud(engineRef.current.getHudSnapshot());
     syncAchievementsAndSave();
@@ -406,6 +494,22 @@ export const SignalBreacherApp: React.FC = () => {
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (placingDecorationKindRef.current !== null) {
+        if (e.code === 'Escape') {
+          setPlacingDecorationKind(null);
+          setStudioOpen(true);
+        }
+        return;
+      }
+
+      if (studioOpenRef.current) {
+        if (e.code === 'Escape') {
+          musicMoodPreviewRef.current = null;
+          setStudioOpen(false);
+        }
+        return;
+      }
+
       if (activeMenuRef.current !== null) {
         if (e.code === 'Escape') setActiveMenu(null);
         return;
@@ -428,6 +532,23 @@ export const SignalBreacherApp: React.FC = () => {
       }
 
       if (phase === RunPhase.ActiveRun) {
+        const storyBeat = engineRef.current.getPendingStoryBeat();
+        if (storyBeat && !isPausedRef.current) {
+          if (e.code === 'Space' || e.code === 'Enter') {
+            e.preventDefault();
+            engineRef.current.advanceStoryBeat();
+            setHud(engineRef.current.getHudSnapshot());
+            return;
+          }
+          if (e.code === 'Escape') {
+            e.preventDefault();
+            engineRef.current.skipStoryBeat();
+            setHud(engineRef.current.getHudSnapshot());
+            return;
+          }
+          return;
+        }
+
         const pending = engineRef.current.getPendingChoice();
         if (pending) {
           if (e.code === 'Digit1' && pending.offers[0]) {
@@ -470,6 +591,7 @@ export const SignalBreacherApp: React.FC = () => {
         if (e.code === keys.overclock && !isPausedRef.current && !pending) {
           e.preventDefault();
           audioRef.current?.unlock();
+          musicRef.current?.unlock();
           engineRef.current.triggerOverclockPulse();
         }
       }
@@ -491,18 +613,51 @@ export const SignalBreacherApp: React.FC = () => {
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     audioRef.current?.unlock();
+    musicRef.current?.unlock();
     if ((e.target as HTMLElement | null)?.closest('button, a, input, select, textarea, label')) {
       return;
     }
     handlePointerMove(e);
+
+    if (placingDecorationKindRef.current !== null) {
+      const stage = stageRef.current;
+      if (stage) {
+        const rect = stage.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          const x = Math.round(((e.clientX - rect.left) / rect.width) * ARENA_WIDTH);
+          const y = Math.round(((e.clientY - rect.top) / rect.height) * ARENA_HEIGHT);
+          const meta = DECORATION_KIND_META[placingDecorationKindRef.current];
+          const nextProp: DecorationProp = {
+            id: `deco_${Date.now().toString(36)}`,
+            kind: placingDecorationKindRef.current,
+            label: `${meta.label} #${decorationsRef.current.length + 1}`,
+            x: Math.max(20, Math.min(ARENA_WIDTH - 20, x)),
+            y: Math.max(20, Math.min(ARENA_HEIGHT - 20, y)),
+            scale: meta.defaultScale,
+            rotation: 0,
+            rotSpeed: meta.defaultRotSpeed,
+            alpha: meta.defaultAlpha,
+            layer: meta.defaultLayer,
+            enabled: true,
+          };
+          setDecorations((prev) => [...prev, nextProp]);
+        }
+      }
+      setPlacingDecorationKind(null);
+      setStudioOpen(true);
+      return;
+    }
+
     if (
       e.button === 0 &&
       engineRef.current.getPhase() === RunPhase.ActiveRun &&
       !isPaused &&
       activeMenu === null &&
       !fusionLabOpen &&
+      !studioOpen &&
       hud.pendingChoice === null &&
-      hud.pendingReplacementOffer === null
+      hud.pendingReplacementOffer === null &&
+      hud.pendingStoryBeat === null
     ) {
       engineRef.current.triggerOverclockPulse();
     }
@@ -547,6 +702,9 @@ export const SignalBreacherApp: React.FC = () => {
     setHud(engineRef.current.getHudSnapshot());
   };
 
+  const tr = (key: keyof TranslationDictionary, vars?: Record<string, string | number>) =>
+    translate(settings.locale, key, vars);
+
   const coreCritical =
     hud.phase === RunPhase.ActiveRun && hud.coreIntegrity <= hud.maxCoreIntegrity * 0.3;
   const canOpenFusion =
@@ -554,6 +712,7 @@ export const SignalBreacherApp: React.FC = () => {
     hud.activeAttacks.filter((a) => !a.isFused && a.level >= hud.minFusionLevel).length >= 2;
 
   return (
+    <I18nProvider locale={settings.locale}>
     <div
       ref={wrapperRef}
       className="w-full h-screen bg-[#07090E] flex items-center justify-center overflow-hidden"
@@ -623,10 +782,10 @@ export const SignalBreacherApp: React.FC = () => {
                         : 'border-cyan-400/45 bg-[#0B0E14]/92 text-cyan-200'
                     }`}
                   >
-                    CORE {hud.coreIntegrity}/{hud.maxCoreIntegrity} ·{' '}
+                    {tr('hudCore')} {hud.coreIntegrity}/{hud.maxCoreIntegrity} ·{' '}
                     <span className="text-slate-300">
                       {hud.bossActive
-                        ? `BOSS ${hud.bossHp}HP`
+                        ? `${tr('hudBoss')} ${hud.bossHp}HP`
                         : `${hud.stageTimeRemainingSec.toFixed(0)}s`}
                     </span>
                   </div>
@@ -664,7 +823,7 @@ export const SignalBreacherApp: React.FC = () => {
                       onPointerDown={(e) => e.stopPropagation()}
                       className="px-2 py-1 rounded border border-emerald-400 bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-200 font-bold cursor-pointer tabular-nums"
                     >
-                      EXTRACT ({hud.extractionWindowSec.toFixed(0)}s)
+                      {tr('hudExtract')} ({hud.extractionWindowSec.toFixed(0)}s)
                     </button>
                   )}
 
@@ -681,7 +840,7 @@ export const SignalBreacherApp: React.FC = () => {
                       onPointerDown={(e) => e.stopPropagation()}
                       className="px-2 py-1 rounded border border-purple-400/60 bg-purple-500/20 hover:bg-purple-500/35 text-purple-200 font-bold cursor-pointer"
                     >
-                      FUSE
+                      {tr('hudFuse')}
                     </button>
                   )}
 
@@ -693,9 +852,25 @@ export const SignalBreacherApp: React.FC = () => {
                     }`}
                   >
                     {hud.overclockReadyRatio >= 0.999
-                      ? 'OC READY'
+                      ? tr('hudOcReady')
                       : `OC ${hud.overclockCooldownRemaining.toFixed(1)}s`}
                   </div>
+
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="hud-studio-btn"
+                    title="Open In-Game Studio"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      e.currentTarget.blur();
+                      setStudioOpen(true);
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="px-1.5 py-1 rounded border border-purple-400/50 bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 font-bold cursor-pointer"
+                  >
+                    {tr('hudStudio')}
+                  </button>
 
                   <button
                     type="button"
@@ -791,7 +966,7 @@ export const SignalBreacherApp: React.FC = () => {
                         key={`empty-a-${i}`}
                         className="px-2 py-1 rounded border border-slate-800/80 bg-[#0B0E14]/75 text-slate-600"
                       >
-                        SLOT {i + 1} EMPTY
+                        {tr('hudSlotEmpty', { n: i + 1 })}
                       </div>
                     );
                   }
@@ -835,7 +1010,7 @@ export const SignalBreacherApp: React.FC = () => {
                           : 'border-slate-800/80 text-slate-600'
                       }`}
                     >
-                      {p ? `${p.name} Lv${p.level}` : `PASSIVE ${i + 1}`}
+                      {p ? `${p.name} Lv${p.level}` : tr('hudPassive', { n: i + 1 })}
                     </div>
                   );
                 })}
@@ -863,14 +1038,45 @@ export const SignalBreacherApp: React.FC = () => {
             onStartRun={startNewRun}
             onOpenUpgradeTree={openUpgradeTree}
             onOpenMenu={(m) => setActiveMenu(m)}
+            onOpenStudio={() => {
+              setActiveMenu(null);
+              setStudioOpen(true);
+            }}
           />
         )}
+
+        {hud.phase === RunPhase.ActiveRun &&
+          hud.pendingStoryBeat !== null &&
+          !isPaused &&
+          activeMenu === null &&
+          !studioOpen &&
+          placingDecorationKind === null &&
+          !fusionLabOpen && (
+            <StoryBeatOverlay
+              storyBeat={hud.pendingStoryBeat}
+              artMode={settings.artMode}
+              getSlotSrc={getSlotSrc}
+              onAdvance={() => {
+                audioRef.current?.unlock();
+                musicRef.current?.unlock();
+                engineRef.current.advanceStoryBeat();
+                setHud(engineRef.current.getHudSnapshot());
+              }}
+              onSkip={() => {
+                audioRef.current?.unlock();
+                musicRef.current?.unlock();
+                engineRef.current.skipStoryBeat();
+                setHud(engineRef.current.getHudSnapshot());
+              }}
+            />
+          )}
 
         {hud.phase === RunPhase.ActiveRun &&
           (hud.pendingChoice !== null || hud.pendingReplacementOffer !== null) &&
           !fusionLabOpen &&
           !isPaused &&
-          activeMenu === null && (
+          activeMenu === null &&
+          !studioOpen && (
             <LevelChoiceModal
               hud={hud}
               artMode={settings.artMode}
@@ -910,11 +1116,15 @@ export const SignalBreacherApp: React.FC = () => {
           />
         )}
 
-        {hud.phase === RunPhase.ActiveRun && isPaused && activeMenu === null && (
+        {hud.phase === RunPhase.ActiveRun && isPaused && activeMenu === null && !studioOpen && (
           <PauseOverlay
             onResume={() => setIsPaused(false)}
             onRestart={startNewRun}
             onOpenMenu={(m) => setActiveMenu(m)}
+            onOpenStudio={() => {
+              setActiveMenu(null);
+              setStudioOpen(true);
+            }}
             onReturnToTitle={returnToTitle}
           />
         )}
@@ -922,6 +1132,8 @@ export const SignalBreacherApp: React.FC = () => {
         {hud.phase === RunPhase.RunSummary && (
           <RunSummaryOverlay
             hud={hud}
+            artMode={settings.artMode}
+            getSlotSrc={getSlotSrc}
             onOpenUpgradeTree={openUpgradeTree}
             onLaunchNextRun={startNewRun}
             onReturnToTitle={returnToTitle}
@@ -944,15 +1156,92 @@ export const SignalBreacherApp: React.FC = () => {
             settings={settings}
             keyBindings={keyBindings}
             profileSnapshot={buildCurrentProfile()}
-            assetOverrides={assetOverrides}
             getSlotSrc={getSlotSrc}
             onClose={() => setActiveMenu(null)}
             onUpdateSettings={(patch) => setSettings((s) => ({ ...s, ...patch }))}
             onUpdateKeyBindings={(next) => setKeyBindings(next)}
-            onUpdateAssetOverrides={setAssetOverrides}
             onResetSave={handleResetSave}
             onImportProfile={handleImportProfile}
           />
+        )}
+
+        {studioOpen && (
+          <InGameEditorOverlay
+            artMode={settings.artMode}
+            assetOverrides={assetOverrides}
+            decorations={decorations}
+            showDecorations={settings.showDecorations}
+            shaderConfig={settings.shaderConfig}
+            musicStyle={settings.musicStyle}
+            musicVolume={settings.musicVolume}
+            isActiveRun={hud.phase === RunPhase.ActiveRun}
+            getSlotSrc={getSlotSrc}
+            onChangeArtMode={(mode) => setSettings((s) => ({ ...s, artMode: mode }))}
+            onUpdateAssetOverrides={setAssetOverrides}
+            onUpdateDecorations={setDecorations}
+            onToggleShowDecorations={(show) =>
+              setSettings((s) => ({ ...s, showDecorations: show }))
+            }
+            onStartPlaceOnStage={(kind) => {
+              setStudioOpen(false);
+              setPlacingDecorationKind(kind);
+            }}
+            onChangeShaderConfig={(shaderConfig) =>
+              setSettings((s) => ({ ...s, shaderConfig }))
+            }
+            onChangeMusicStyle={(musicStyle) =>
+              setSettings((s) => ({ ...s, musicStyle }))
+            }
+            onChangeMusicVolume={(musicVolume) =>
+              setSettings((s) => ({ ...s, musicVolume }))
+            }
+            onPreviewMood={(mood) => {
+              audioRef.current?.unlock();
+              musicRef.current?.unlock();
+              musicMoodPreviewRef.current = mood;
+            }}
+            onTriggerSandbox={(kind) => {
+              audioRef.current?.unlock();
+              engineRef.current.triggerSandboxEffect(kind);
+              setHud(engineRef.current.getHudSnapshot());
+            }}
+            onApplyImportedPack={(pack) => {
+              if (pack.assets) setAssetOverrides(pack.assets);
+              if (pack.decorations) setDecorations(pack.decorations);
+              setSettings((s) => ({
+                ...s,
+                shaderConfig: pack.shaderConfig ?? s.shaderConfig,
+                musicStyle: pack.musicStyle ?? s.musicStyle,
+              }));
+            }}
+            onClose={() => {
+              musicMoodPreviewRef.current = null;
+              setStudioOpen(false);
+            }}
+          />
+        )}
+
+        {placingDecorationKind !== null && (
+          <div
+            data-testid="placing-decoration-banner"
+            className="absolute top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg border border-amber-400/60 bg-[#0B0E14]/95 shadow-2xl flex items-center gap-3 text-xs font-mono text-amber-200"
+          >
+            <span>
+              {tr('studioClickStageHint')} ({DECORATION_KIND_META[placingDecorationKind].label})
+            </span>
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={(e) => {
+                e.stopPropagation();
+                setPlacingDecorationKind(null);
+                setStudioOpen(true);
+              }}
+              className="px-2 py-0.5 rounded border border-slate-600 bg-slate-800 text-slate-200 cursor-pointer"
+            >
+              {tr('studioDonePlacing')}
+            </button>
+          </div>
         )}
 
         {migrationBanner && (
@@ -971,5 +1260,6 @@ export const SignalBreacherApp: React.FC = () => {
         )}
       </div>
     </div>
+    </I18nProvider>
   );
 };

@@ -1,16 +1,33 @@
+import type { ArtRenderMode } from '../assets/assetPackRegistry';
+import { sanitizeMusicStyle, type MusicStyleId } from '../audio/musicEngine';
 import {
   UPGRADE_NODE_MAP,
   computeLegacyV1RefundShards,
 } from '../domain/breachDomain';
-import type { ArtRenderMode } from '../assets/assetPackRegistry';
 import { OPERATOR_DEFINITION_MAP } from '../domain/rogueliteContent';
 import type { CodexDiscoveryState } from '../engine/signalBreacherEngine';
+import { sanitizeLocale, type LocaleId } from '../i18n/i18n';
+import {
+  createDefaultShaderConfig,
+  sanitizeShaderConfig,
+  type ShaderConfig,
+} from '../shaders/shaderConfig';
+import { fitAspect16By9 } from '../utils/math';
+import {
+  resolveBrowserStorage,
+  type MinimalStorage,
+} from '../utils/storage';
+
+export { fitAspect16By9, type MinimalStorage };
 
 export type ViewMode = 'standard' | 'theater';
 
 export interface GameSettings {
+  locale: LocaleId;
   masterVolume: number;
   sfxVolume: number;
+  musicVolume: number;
+  musicStyle: MusicStyleId;
   muted: boolean;
   screenShakePct: number;
   showFloatingTexts: boolean;
@@ -19,8 +36,11 @@ export interface GameSettings {
   showFpsCounter: boolean;
   showShortsSafeGuide: boolean;
   autoPauseOnBlur: boolean;
+  skipStoryBeats: boolean;
+  showDecorations: boolean;
   viewMode: ViewMode;
   artMode: ArtRenderMode;
+  shaderConfig: ShaderConfig;
 }
 
 export interface KeyBindings {
@@ -65,8 +85,11 @@ export const LEGACY_STORAGE_KEY = 'signal_breacher_profile_v1';
 
 export function createDefaultSettings(): GameSettings {
   return {
+    locale: 'en',
     masterVolume: 0.75,
     sfxVolume: 0.85,
+    musicVolume: 0.55,
+    musicStyle: 'cyber_synthwave',
     muted: false,
     screenShakePct: 100,
     showFloatingTexts: true,
@@ -75,8 +98,11 @@ export function createDefaultSettings(): GameSettings {
     showFpsCounter: false,
     showShortsSafeGuide: false,
     autoPauseOnBlur: true,
+    skipStoryBeats: false,
+    showDecorations: true,
     viewMode: 'standard',
     artMode: 'nanobanana_sprites',
+    shaderConfig: createDefaultShaderConfig(),
   };
 }
 
@@ -129,8 +155,11 @@ export function sanitizeSettings(raw: Partial<GameSettings> | undefined): GameSe
   const def = createDefaultSettings();
   if (!raw || typeof raw !== 'object') return def;
   return {
+    locale: sanitizeLocale(raw.locale),
     masterVolume: clamp(raw.masterVolume, 0, 1, def.masterVolume),
     sfxVolume: clamp(raw.sfxVolume, 0, 1, def.sfxVolume),
+    musicVolume: clamp(raw.musicVolume, 0, 1, def.musicVolume),
+    musicStyle: sanitizeMusicStyle(raw.musicStyle),
     muted: boolOr(raw.muted, def.muted),
     screenShakePct: Math.round(clamp(raw.screenShakePct, 0, 100, def.screenShakePct)),
     showFloatingTexts: boolOr(raw.showFloatingTexts, def.showFloatingTexts),
@@ -139,8 +168,11 @@ export function sanitizeSettings(raw: Partial<GameSettings> | undefined): GameSe
     showFpsCounter: boolOr(raw.showFpsCounter, def.showFpsCounter),
     showShortsSafeGuide: boolOr(raw.showShortsSafeGuide, def.showShortsSafeGuide),
     autoPauseOnBlur: boolOr(raw.autoPauseOnBlur, def.autoPauseOnBlur),
+    skipStoryBeats: boolOr(raw.skipStoryBeats, def.skipStoryBeats),
+    showDecorations: boolOr(raw.showDecorations, def.showDecorations),
     viewMode: raw.viewMode === 'theater' ? 'theater' : 'standard',
     artMode: raw.artMode === 'procedural_sdf' ? 'procedural_sdf' : 'nanobanana_sprites',
+    shaderConfig: sanitizeShaderConfig(raw.shaderConfig),
   };
 }
 
@@ -248,41 +280,8 @@ export function formatKeyCodeLabel(code: string): string {
   return code;
 }
 
-export function fitAspect16By9(
-  availWidth: number,
-  availHeight: number
-): { width: number; height: number } {
-  const w = Math.max(16, availWidth);
-  const h = Math.max(9, availHeight);
-  const targetRatio = 16 / 9;
-  const currentRatio = w / h;
-
-  if (currentRatio > targetRatio) {
-    const height = Math.floor(h);
-    const width = Math.floor(height * targetRatio);
-    return { width, height };
-  }
-  const width = Math.floor(w);
-  const height = Math.floor(width / targetRatio);
-  return { width, height };
-}
-
-export interface MinimalStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
-}
-
-function resolveStorage(custom?: MinimalStorage): MinimalStorage | null {
-  if (custom) return custom;
-  if (typeof window !== 'undefined' && window.localStorage) {
-    return window.localStorage;
-  }
-  return null;
-}
-
 export function loadSaveProfile(storage?: MinimalStorage): SaveProfile {
-  const target = resolveStorage(storage);
+  const target = resolveBrowserStorage(storage);
   if (!target) return createDefaultSaveProfile();
   try {
     const rawV2 = target.getItem(STORAGE_KEY);
@@ -303,7 +302,7 @@ export function loadSaveProfile(storage?: MinimalStorage): SaveProfile {
 }
 
 export function persistSaveProfile(profile: SaveProfile, storage?: MinimalStorage): void {
-  const target = resolveStorage(storage);
+  const target = resolveBrowserStorage(storage);
   if (!target) return;
   try {
     target.setItem(STORAGE_KEY, JSON.stringify(profile));
@@ -313,7 +312,7 @@ export function persistSaveProfile(profile: SaveProfile, storage?: MinimalStorag
 }
 
 export function clearSaveProfile(storage?: MinimalStorage): void {
-  const target = resolveStorage(storage);
+  const target = resolveBrowserStorage(storage);
   if (!target) return;
   try {
     target.removeItem(STORAGE_KEY);

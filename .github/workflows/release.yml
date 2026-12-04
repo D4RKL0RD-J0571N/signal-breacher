@@ -36,8 +36,8 @@ jobs:
       - name: Build production bundle
         run: npm run build
 
-      - name: Package release archive & SHA256SUMS
-        run: npm run package:release
+      - name: Package release, portable & itch archives + SHA256SUMS
+        run: node scripts/package-release.mjs --all
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4

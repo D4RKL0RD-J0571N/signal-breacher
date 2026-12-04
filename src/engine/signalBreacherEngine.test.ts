@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RunPhase } from '../domain/breachDomain';
+import { CORE_X } from '../renderer/rendererTypes';
 import { ShardPoolAndAudioThrottle, type ShardStepResult } from './shardPool';
 import { SignalBreacherEngine } from './signalBreacherEngine';
 
@@ -94,7 +95,7 @@ test('Status effects (fire, corruption armor shred, freeze slow) & Salvager slot
   assert.equal(engine.getHudSnapshot().maxPassiveSlots, 3);
 
   // Spawn an armored hex enemy and verify status & damage
-  const hexIdx = engine.spawnSpecificNode('hex', 480, 140);
+  const hexIdx = engine.spawnSpecificNode('hex', CORE_X, 140);
   const before = engine.getNodeStatusForTesting(hexIdx)!;
   assert.equal(before.armor, 4);
 
@@ -152,7 +153,7 @@ test('Boss defeat triggers VICTORY and awards Victory progress', () => {
   assert.ok(boss.active);
 
   // Bring boss HP low and shatter with Overclock
-  engine.setCursor(480, 66);
+  engine.setCursor(CORE_X, 96);
   for (let i = 0; i < 60; i++) {
     engine.step(0.05);
     if (engine.getPhase() === RunPhase.ActiveRun) {

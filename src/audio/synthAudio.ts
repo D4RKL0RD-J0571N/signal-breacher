@@ -87,8 +87,31 @@ export class SynthAudio {
         case 'defeat':
           this.playChimeSequence([392, 329.63, 261.63], 0.09, gainScale);
           break;
+        case 'comms_blip':
+          this.playCommsBlip(gainScale);
+          break;
+        case 'bolt_intercept':
+          this.playHeavySweep(620, 240, 0.07, 0.085 * gainScale);
+          break;
       }
     }
+  }
+
+  /** Plays a crisp two-tone radio transmission blip for Story Beats. */
+  private playCommsBlip(gainScale: number): void {
+    if (!this.ctx || gainScale <= 0.001) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(780, t);
+    osc.frequency.setValueAtTime(1040, t + 0.03);
+    gain.gain.setValueAtTime(0.075 * gainScale, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.09);
   }
 
   playPickup(semitoneStep: number, gainScale = this.getEffectiveGain()): void {

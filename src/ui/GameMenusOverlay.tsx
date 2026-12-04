@@ -1,22 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ASSET_SLOT_DEFINITIONS,
   attackIdToAssetSlot,
   archetypeToAssetSlot,
-  createEmptyAssetOverrides,
-  exportAssetManifestJson,
-  importAssetManifestJson,
   operatorIdToAssetSlot,
-  type AssetCategory,
-  type AssetPackOverrides,
   type AssetSlotId,
 } from '../assets/assetPackRegistry';
+import type { MusicStyleId } from '../audio/musicEngine';
 import { BreachStatDomain, type NodeArchetype } from '../domain/breachDomain';
 import {
   ATTACK_DEFINITIONS,
   FUSION_RECIPES,
   OPERATOR_DEFINITIONS,
 } from '../domain/rogueliteContent';
+import { LOCALE_OPTIONS, useI18n } from '../i18n/i18n';
+import type { LocaleId } from '../i18n/types';
 import {
   ACHIEVEMENTS,
   exportCloudSaveEnvelope,
@@ -36,12 +33,10 @@ interface GameMenusOverlayProps {
   settings: GameSettings;
   keyBindings: KeyBindings;
   profileSnapshot: SaveProfile;
-  assetOverrides: AssetPackOverrides;
   getSlotSrc: (slotId: AssetSlotId) => string | null;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onUpdateKeyBindings: (next: KeyBindings) => void;
-  onUpdateAssetOverrides: (next: AssetPackOverrides) => void;
   onResetSave: () => void;
   onImportProfile: (profile: SaveProfile) => void;
 }
@@ -50,10 +45,10 @@ const CODEX_ENEMIES: Array<{ arch: NodeArchetype; color: string; role: string }>
   { arch: 'square', color: '#22D3EE', role: 'Swarm Packet — rushes Core in packs; cleared efficiently by Pulse/Chain.' },
   { arch: 'hex', color: '#818CF8', role: 'Armored Bastion — 4 flat Armor; weak to Rail Dart Pierce or Corruption shred.' },
   { arch: 'gold', color: '#F59E0B', role: 'Shard Harvester — flees cursor and siphons dropped shards before warping away.' },
-  { arch: 'corruptor', color: '#F43F5E', role: 'Corruptor Spire — orbits Core channeling a 3.2s drain tether; interrupted by Shock.' },
-  { arch: 'elite_aegis', color: '#818CF8', role: 'Aegis Warden — Stage 3 Elite projecting -40% damage aura; opens Extraction on defeat.' },
-  { arch: 'elite_vortex', color: '#C084FC', role: 'Vortex Warden — Stage 5 Elite accelerating nearby waves inward toward the Core.' },
-  { arch: 'boss_nullifier', color: '#FB7185', role: 'Nullifier Sovereign — 3-phase Sector Boss with Crimson Lance, Shield, and Exposed windows.' },
+  { arch: 'corruptor', color: '#F43F5E', role: 'Corruptor Spire — orbits AEGIS-9 at 255px firing interceptable Void Bolts & 3.2s drain tethers.' },
+  { arch: 'elite_aegis', color: '#818CF8', role: 'Aegis Warden — Stage 3 Elite leading escort wings with -40% damage aura; opens Extraction on defeat.' },
+  { arch: 'elite_vortex', color: '#C084FC', role: 'Vortex Warden — Stage 5 Elite sweeping figure-8 lanes with plasma volleys and inward wave pull.' },
+  { arch: 'boss_nullifier', color: '#FB7185', role: 'Nullifier Sovereign — 3-phase Sector Boss with Void Bolt salvos, Galaga wings, Crimson Lance, and Shield/Exposed windows.' },
 ];
 
 export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
@@ -61,25 +56,20 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
   settings,
   keyBindings,
   profileSnapshot,
-  assetOverrides,
   getSlotSrc,
   onClose,
   onUpdateSettings,
   onUpdateKeyBindings,
-  onUpdateAssetOverrides,
   onResetSave,
   onImportProfile,
 }) => {
+  const { locale, t } = useI18n();
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [rebindingAction, setRebindingAction] = useState<keyof KeyBindings | null>(null);
   const [codexTab, setCodexTab] = useState<'enemies' | 'attacks' | 'fusions' | 'operators'>('enemies');
   const [exportJson, setExportJson] = useState('');
   const [importText, setImportText] = useState('');
   const [cloudMessage, setCloudMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const [assetCategoryFilter, setAssetCategoryFilter] = useState<'All' | AssetCategory>('All');
-  const [assetUrlDrafts, setAssetUrlDrafts] = useState<Partial<Record<AssetSlotId, string>>>({});
-  const [assetManifestInput, setAssetManifestInput] = useState('');
-  const [assetStudioMsg, setAssetStudioMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     if (menu === 'cloud') {
@@ -108,13 +98,18 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
   }, [rebindingAction, keyBindings, onUpdateKeyBindings]);
 
   const menuTitle: Record<ShellMenuKind, string> = {
-    settings: 'System Settings',
-    controls: 'Controls & Live Key Rebinding',
-    codex: 'Discovery Codex',
-    cloud: 'Cloud Save & 8 Achievements',
-    assets: 'Art Asset Replacer Studio',
-    credits: 'Credits & Architecture',
+    settings: t('titleSettings'),
+    controls: t('titleControls'),
+    codex: t('titleCodex'),
+    cloud: t('titleCloudSave'),
+    credits: t('titleCredits'),
   };
+
+  const musicStyleOptions: Array<{ id: MusicStyleId; label: string }> = [
+    { id: 'cyber_synthwave', label: t('musicCyberSynthwave') },
+    { id: 'retro_arcade', label: t('musicRetroArcade') },
+    { id: 'deep_ambient', label: t('musicDeepAmbient') },
+  ];
 
   return (
     <div
@@ -136,7 +131,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
             }}
             className="px-3 py-1 rounded border border-slate-700 bg-slate-900 hover:border-cyan-400/60 text-xs font-mono text-slate-300 cursor-pointer"
           >
-            CLOSE
+            {t('menuClose')}
           </button>
         </div>
 
@@ -145,8 +140,42 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <label className="block space-y-1.5">
+                  <div className="font-mono text-slate-200">{t('settingsLanguage')}</div>
+                  <select
+                    data-testid="settings-locale-select"
+                    value={locale}
+                    onChange={(e) => onUpdateSettings({ locale: e.target.value as LocaleId })}
+                    className="w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-cyan-200"
+                  >
+                    {LOCALE_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1.5">
+                  <div className="font-mono text-slate-200">{t('settingsMusicStyle')}</div>
+                  <select
+                    data-testid="settings-music-style"
+                    value={settings.musicStyle}
+                    onChange={(e) =>
+                      onUpdateSettings({ musicStyle: e.target.value as MusicStyleId })
+                    }
+                    className="w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-cyan-200"
+                  >
+                    {musicStyleOptions.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1.5">
                   <div className="flex justify-between font-mono">
-                    <span>Master Volume</span>
+                    <span>{t('settingsMasterVolume')}</span>
                     <span className="text-cyan-300 tabular-nums">
                       {Math.round(settings.masterVolume * 100)}%
                     </span>
@@ -165,7 +194,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
 
                 <label className="block space-y-1.5">
                   <div className="flex justify-between font-mono">
-                    <span>SFX Volume</span>
+                    <span>{t('settingsSfxVolume')}</span>
                     <span className="text-cyan-300 tabular-nums">
                       {Math.round(settings.sfxVolume * 100)}%
                     </span>
@@ -182,9 +211,29 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                   />
                 </label>
 
-                <label className="block space-y-1.5 sm:col-span-2">
+                <label className="block space-y-1.5">
                   <div className="flex justify-between font-mono">
-                    <span>Screen Shake Intensity</span>
+                    <span>{t('settingsMusicVolume')}</span>
+                    <span className="text-cyan-300 tabular-nums">
+                      {Math.round(settings.musicVolume * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    data-testid="settings-music-volume"
+                    value={Math.round(settings.musicVolume * 100)}
+                    onChange={(e) =>
+                      onUpdateSettings({ musicVolume: Number(e.target.value) / 100 })
+                    }
+                    className="w-full sb-range"
+                  />
+                </label>
+
+                <label className="block space-y-1.5">
+                  <div className="flex justify-between font-mono">
+                    <span>{t('settingsScreenShake')}</span>
                     <span className="text-cyan-300 tabular-nums">
                       {settings.screenShakePct}%
                     </span>
@@ -205,13 +254,15 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
                 {(
                   [
-                    ['muted', 'Mute All Audio'],
-                    ['showFloatingTexts', 'Floating Combat Texts'],
-                    ['highContrastGrid', 'High-Contrast Obsidian Grid'],
-                    ['reducedMotion', 'Reduced Motion (Disable Hit-Stop & Shake)'],
-                    ['showFpsCounter', 'Live FPS Counter'],
-                    ['showShortsSafeGuide', '9:16 Shorts Safe-Zone Guide (304px)'],
-                    ['autoPauseOnBlur', 'Auto-Pause on Window Blur'],
+                    ['muted', t('settingsMuteAll')],
+                    ['showFloatingTexts', t('settingsFloatingTexts')],
+                    ['highContrastGrid', t('settingsHighContrast')],
+                    ['reducedMotion', t('settingsReducedMotion')],
+                    ['showFpsCounter', t('settingsFpsCounter')],
+                    ['showShortsSafeGuide', t('settingsShortsGuide')],
+                    ['autoPauseOnBlur', t('settingsAutoPause')],
+                    ['skipStoryBeats', t('settingsSkipStory')],
+                    ['showDecorations', t('settingsShowDecorations')],
                   ] as Array<[keyof GameSettings, string]>
                 ).map(([field, label]) => (
                   <label
@@ -243,7 +294,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                     }}
                     className="px-3 py-1.5 rounded border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 font-semibold cursor-pointer"
                   >
-                    Reset Save Data
+                    {t('settingsResetSave')}
                   </button>
                 ) : (
                   <div className="flex items-center gap-2">
@@ -257,7 +308,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                       }}
                       className="px-3 py-1.5 rounded bg-rose-500 hover:bg-rose-400 text-slate-950 font-bold cursor-pointer"
                     >
-                      Confirm Permanent Wipe
+                      {t('settingsConfirmWipe')}
                     </button>
                     <button
                       type="button"
@@ -268,7 +319,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                       }}
                       className="px-2.5 py-1.5 rounded border border-slate-700 text-slate-300 cursor-pointer"
                     >
-                      Cancel
+                      {t('settingsCancel')}
                     </button>
                   </div>
                 )}
@@ -351,10 +402,10 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
               <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-2.5">
                 {(
                   [
-                    ['enemies', `Threats (${profileSnapshot.codex.enemies.length}/${CODEX_ENEMIES.length})`],
-                    ['attacks', `Arsenal (${profileSnapshot.codex.attacks.length}/${ATTACK_DEFINITIONS.length})`],
-                    ['fusions', `Evolutions (${profileSnapshot.codex.fusions.length}/${FUSION_RECIPES.length}+)`],
-                    ['operators', `Operators (${profileSnapshot.codex.operators.length}/${OPERATOR_DEFINITIONS.length})`],
+                    ['enemies', `${t('codexThreats')} (${profileSnapshot.codex.enemies.length}/${CODEX_ENEMIES.length})`],
+                    ['attacks', `${t('codexArsenal')} (${profileSnapshot.codex.attacks.length}/${ATTACK_DEFINITIONS.length})`],
+                    ['fusions', `${t('codexEvolutions')} (${profileSnapshot.codex.fusions.length}/${FUSION_RECIPES.length}+)`],
+                    ['operators', `${t('codexOperators')} (${profileSnapshot.codex.operators.length}/${OPERATOR_DEFINITIONS.length})`],
                   ] as const
                 ).map(([tab, label]) => (
                   <button
@@ -662,328 +713,6 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
             </>
           )}
 
-          {menu === 'assets' && (
-            <div className="space-y-4">
-              {/* Global Art Pipeline Mode Switcher */}
-              <div className="p-3 rounded-lg border border-cyan-500/35 bg-slate-900/80 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="font-mono text-[11px] font-bold text-cyan-300 uppercase tracking-wider">
-                    Global Art Pipeline
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    Hot-swap every arena sprite, portrait, and icon vs zero-sprite GLSL ES 3.00 SDF shaders.
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    data-testid="studio-mode-sprites"
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      onUpdateSettings({ artMode: 'nanobanana_sprites' });
-                    }}
-                    className={`px-3 py-1.5 rounded font-mono text-[11px] font-bold border cursor-pointer ${
-                      settings.artMode === 'nanobanana_sprites'
-                        ? 'border-amber-400 bg-amber-400/20 text-amber-200'
-                        : 'border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500'
-                    }`}
-                  >
-                    NanoBanana Sprites ({ASSET_SLOT_DEFINITIONS.length})
-                  </button>
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    data-testid="studio-mode-sdf"
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      onUpdateSettings({ artMode: 'procedural_sdf' });
-                    }}
-                    className={`px-3 py-1.5 rounded font-mono text-[11px] font-bold border cursor-pointer ${
-                      settings.artMode === 'procedural_sdf'
-                        ? 'border-cyan-400 bg-cyan-400/20 text-cyan-200'
-                        : 'border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500'
-                    }`}
-                  >
-                    Procedural Vector SDF
-                  </button>
-                </div>
-              </div>
-
-              {/* Category Filters */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
-                <div className="flex flex-wrap gap-1.5">
-                  {(
-                    [
-                      'All',
-                      'Core & Arena',
-                      'Threats & Boss',
-                      'Operators',
-                      'Arsenal & Evolutions',
-                    ] as const
-                  ).map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      tabIndex={-1}
-                      data-testid={`asset-cat-${cat}`}
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        setAssetCategoryFilter(cat);
-                      }}
-                      className={`px-2.5 py-1 rounded text-[11px] font-mono border cursor-pointer ${
-                        assetCategoryFilter === cat
-                          ? 'border-cyan-400 bg-cyan-400/20 text-cyan-200'
-                          : 'border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-500'
-                      }`}
-                    >
-                      {cat}
-                    </button>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  data-testid="assets-reset-all"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onUpdateAssetOverrides(createEmptyAssetOverrides());
-                    setAssetUrlDrafts({});
-                    setAssetStudioMsg({ ok: true, text: 'Restored all 31 default NanoBanana assets.' });
-                  }}
-                  className="px-2.5 py-1 rounded border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-200 font-mono text-[10px] cursor-pointer"
-                >
-                  Reset All Overrides
-                </button>
-              </div>
-
-              {/* 31-Slot Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {ASSET_SLOT_DEFINITIONS.filter(
-                  (slot) => assetCategoryFilter === 'All' || slot.category === assetCategoryFilter
-                ).map((slot) => {
-                  const isDisabled = assetOverrides.disabledSlots.includes(slot.id);
-                  const customUrl = assetOverrides.customUrls[slot.id];
-                  const activeSrc = getSlotSrc(slot.id);
-                  const draftUrl = assetUrlDrafts[slot.id] ?? '';
-
-                  return (
-                    <div
-                      key={slot.id}
-                      data-testid={`asset-slot-${slot.id}`}
-                      className={`p-2.5 rounded-lg border flex flex-col gap-2 ${
-                        isDisabled
-                          ? 'border-slate-800 bg-slate-950/70 opacity-75'
-                          : customUrl
-                            ? 'border-amber-400/50 bg-amber-500/10'
-                            : 'border-slate-800 bg-slate-900/70'
-                      }`}
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <div className="w-12 h-12 rounded border border-slate-700 bg-[#07090E] shrink-0 flex items-center justify-center overflow-hidden">
-                          {activeSrc && !isDisabled ? (
-                            <img
-                              src={activeSrc}
-                              alt={slot.label}
-                              className="w-11 h-11 object-contain"
-                            />
-                          ) : (
-                            <span className="font-mono text-[9px] text-cyan-400">SDF</span>
-                          )}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-bold text-slate-100 truncate">{slot.label}</span>
-                            <span
-                              className={`font-mono text-[9px] px-1.5 py-0.5 rounded shrink-0 ${
-                                isDisabled
-                                  ? 'bg-slate-800 text-slate-400'
-                                  : customUrl
-                                    ? 'bg-amber-400/20 text-amber-200'
-                                    : 'bg-cyan-500/15 text-cyan-300'
-                              }`}
-                            >
-                              {isDisabled ? 'SDF FORCED' : customUrl ? 'CUSTOM' : 'DEFAULT'}
-                            </span>
-                          </div>
-                          <div className="font-mono text-[10px] text-slate-500 truncate">
-                            {slot.id} · {slot.category}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                            <label className="px-2 py-0.5 rounded border border-cyan-400/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-200 font-mono text-[10px] cursor-pointer">
-                              Upload Img
-                              <input
-                                type="file"
-                                accept="image/*"
-                                className="hidden"
-                                onChange={(e) => {
-                                  const file = e.target.files?.[0];
-                                  if (!file) return;
-                                  const reader = new FileReader();
-                                  reader.onload = () => {
-                                    if (typeof reader.result === 'string') {
-                                      const nextDisabled = assetOverrides.disabledSlots.filter(
-                                        (id) => id !== slot.id
-                                      );
-                                      onUpdateAssetOverrides({
-                                        ...assetOverrides,
-                                        customUrls: {
-                                          ...assetOverrides.customUrls,
-                                          [slot.id]: reader.result,
-                                        },
-                                        disabledSlots: nextDisabled,
-                                      });
-                                      setAssetStudioMsg({
-                                        ok: true,
-                                        text: `Updated ${slot.label} from ${file.name}.`,
-                                      });
-                                    }
-                                  };
-                                  reader.readAsDataURL(file);
-                                  e.target.value = '';
-                                }}
-                              />
-                            </label>
-                            <button
-                              type="button"
-                              tabIndex={-1}
-                              onClick={(e) => {
-                                e.currentTarget.blur();
-                                const nextDisabled = isDisabled
-                                  ? assetOverrides.disabledSlots.filter((id) => id !== slot.id)
-                                  : [...assetOverrides.disabledSlots, slot.id];
-                                onUpdateAssetOverrides({
-                                  ...assetOverrides,
-                                  disabledSlots: nextDisabled,
-                                });
-                              }}
-                              className="px-2 py-0.5 rounded border border-slate-700 bg-slate-900 hover:border-slate-500 text-slate-300 font-mono text-[10px] cursor-pointer"
-                            >
-                              {isDisabled ? 'Use Sprite' : 'Force SDF'}
-                            </button>
-                            {(customUrl || isDisabled) && (
-                              <button
-                                type="button"
-                                tabIndex={-1}
-                                onClick={(e) => {
-                                  e.currentTarget.blur();
-                                  const nextUrls = { ...assetOverrides.customUrls };
-                                  delete nextUrls[slot.id];
-                                  onUpdateAssetOverrides({
-                                    ...assetOverrides,
-                                    customUrls: nextUrls,
-                                    disabledSlots: assetOverrides.disabledSlots.filter(
-                                      (id) => id !== slot.id
-                                    ),
-                                  });
-                                }}
-                                className="px-2 py-0.5 rounded border border-rose-500/35 bg-rose-500/10 text-rose-200 font-mono text-[10px] cursor-pointer"
-                              >
-                                Reset
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          value={draftUrl}
-                          onChange={(e) =>
-                            setAssetUrlDrafts((prev) => ({ ...prev, [slot.id]: e.target.value }))
-                          }
-                          placeholder="Custom URL or data:image/... override"
-                          className="flex-1 min-w-0 rounded border border-slate-800 bg-[#07090E] px-2 py-1 font-mono text-[10px] text-slate-200"
-                        />
-                        <button
-                          type="button"
-                          tabIndex={-1}
-                          onClick={(e) => {
-                            e.currentTarget.blur();
-                            const trimmed = draftUrl.trim();
-                            if (!trimmed) return;
-                            onUpdateAssetOverrides({
-                              ...assetOverrides,
-                              customUrls: { ...assetOverrides.customUrls, [slot.id]: trimmed },
-                              disabledSlots: assetOverrides.disabledSlots.filter(
-                                (id) => id !== slot.id
-                              ),
-                            });
-                            setAssetUrlDrafts((prev) => ({ ...prev, [slot.id]: '' }));
-                            setAssetStudioMsg({ ok: true, text: `Applied custom URL for ${slot.label}.` });
-                          }}
-                          className="px-2 py-1 rounded border border-slate-700 bg-slate-800 hover:border-cyan-400/60 text-slate-200 font-mono text-[10px] cursor-pointer shrink-0"
-                        >
-                          Apply
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Manifest Export / Import */}
-              <div className="pt-3 border-t border-slate-800 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[11px] text-cyan-300 uppercase tracking-wider">
-                    Manifest Bundle JSON
-                  </span>
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      const json = exportAssetManifestJson(assetOverrides);
-                      setAssetManifestInput(json);
-                      void navigator.clipboard?.writeText(json);
-                      setAssetStudioMsg({ ok: true, text: 'Exported pack manifest JSON to box & clipboard.' });
-                    }}
-                    className="px-2.5 py-1 rounded border border-cyan-400/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-200 font-mono text-[10px] cursor-pointer"
-                  >
-                    Export Manifest
-                  </button>
-                </div>
-                <textarea
-                  rows={3}
-                  value={assetManifestInput}
-                  onChange={(e) => setAssetManifestInput(e.target.value)}
-                  placeholder="Exported pack manifest JSON appears here; paste JSON and click Import Manifest..."
-                  className="w-full rounded border border-slate-800 bg-[#07090E] p-2 font-mono text-[10px] text-slate-300 sb-scroll"
-                />
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      const parsed = importAssetManifestJson(assetManifestInput);
-                      if (parsed.ok) {
-                        onUpdateAssetOverrides(parsed.overrides);
-                        setAssetStudioMsg({ ok: true, text: 'Imported custom asset pack manifest!' });
-                      } else {
-                        setAssetStudioMsg({ ok: false, text: parsed.error });
-                      }
-                    }}
-                    className="px-3 py-1 rounded bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-[11px] cursor-pointer"
-                  >
-                    Import Manifest
-                  </button>
-                  {assetStudioMsg && (
-                    <span
-                      className={`font-mono text-[11px] ${
-                        assetStudioMsg.ok ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
-                      {assetStudioMsg.text}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
           {menu === 'credits' && (
             <div className="space-y-3 leading-relaxed text-slate-300">
               <div className="p-3.5 rounded-lg border border-slate-800 bg-slate-900/60">
@@ -995,7 +724,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                 </p>
               </div>
               <div className="p-3.5 rounded-lg border border-slate-800 bg-slate-900/60 font-mono text-[11px] space-y-1 text-slate-400">
-                <div>Logical Arena: 960 x 540 (16:9 Aspect Locked)</div>
+                <div>Logical Arena: 1280 x 720 (16:9 Aspect Locked)</div>
                 <div>Loadout Rules: 4 Active / 2 Passive Slots · Curated + Generic Hybrid Fusions</div>
                 <div>Cloud Envelope: Schema v2 (with v1 Refund Migration) · AppID 2910410</div>
               </div>

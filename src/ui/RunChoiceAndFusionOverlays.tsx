@@ -6,6 +6,7 @@ import {
 } from '../assets/assetPackRegistry';
 import { canFusePair, fuseAttackInstances, PAYLOAD_RULES } from '../domain/rogueliteContent';
 import type { HudSnapshot } from '../engine/signalBreacherEngine';
+import { useI18n } from '../i18n/i18n';
 
 interface LevelChoiceModalProps {
   hud: HudSnapshot;
@@ -28,6 +29,7 @@ export const LevelChoiceModal: React.FC<LevelChoiceModalProps> = ({
   onOpenFusionLab,
   onCancelReplacement,
 }) => {
+  const { t } = useI18n();
   const pending = hud.pendingChoice;
   const replacing = hud.pendingReplacementOffer;
 
@@ -133,10 +135,10 @@ export const LevelChoiceModal: React.FC<LevelChoiceModalProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div>
             <div className="text-[11px] font-mono uppercase tracking-widest text-cyan-400">
-              {pending.sourceLabel} · Simulation Suspended
+              {pending.sourceLabel} · {t('levelSuspended')}
             </div>
             <h2 className="text-lg font-bold text-slate-100">
-              Level {pending.levelReached} — Select One Upgrade
+              {t('levelSelectTitle', { lvl: pending.levelReached })}
             </h2>
           </div>
 
@@ -151,7 +153,7 @@ export const LevelChoiceModal: React.FC<LevelChoiceModalProps> = ({
               }}
               className="px-2.5 py-1.5 rounded-lg border border-purple-400/50 bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 font-semibold text-xs cursor-pointer"
             >
-              Fusion Lab
+              {t('levelFusionLab')}
             </button>
             <button
               type="button"
@@ -168,7 +170,7 @@ export const LevelChoiceModal: React.FC<LevelChoiceModalProps> = ({
                   : 'border-slate-800 bg-slate-900 text-slate-500 cursor-not-allowed'
               }`}
             >
-              Reroll ({pending.rerollsRemaining})
+              {t('levelReroll', { n: pending.rerollsRemaining })}
             </button>
             <button
               type="button"
@@ -180,10 +182,35 @@ export const LevelChoiceModal: React.FC<LevelChoiceModalProps> = ({
               }}
               className="px-2.5 py-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-xs font-medium cursor-pointer"
             >
-              Salvage (+10 Core / +8 Shards)
+              {t('levelSalvage')}
             </button>
           </div>
         </div>
+
+        {hud.levelUpComms && (
+          <div
+            data-testid="levelup-comms-bar"
+            className="mb-3 rounded-lg border bg-[#07090E]/90 px-3 py-2 flex items-center gap-2.5"
+            style={{ borderColor: `${hud.levelUpComms.accentHex}45` }}
+          >
+            {artMode === 'nanobanana_sprites' && getSlotSrc(hud.levelUpComms.portraitSlot) && (
+              <img
+                src={getSlotSrc(hud.levelUpComms.portraitSlot) ?? undefined}
+                alt={hud.levelUpComms.callsign}
+                className="w-8 h-8 rounded border border-slate-700 object-cover shrink-0"
+              />
+            )}
+            <div className="min-w-0 text-xs leading-snug">
+              <span
+                className="font-mono font-bold mr-2"
+                style={{ color: hud.levelUpComms.accentHex }}
+              >
+                {hud.levelUpComms.callsign}:
+              </span>
+              <span className="text-slate-200">{hud.levelUpComms.text}</span>
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           {pending.offers.map((offer, idx) => {
@@ -256,6 +283,7 @@ export const FusionLabModal: React.FC<FusionLabModalProps> = ({
   onConfirmFusion,
   onClose,
 }) => {
+  const { t } = useI18n();
   const [slotA, setSlotA] = useState<string>(hud.activeAttacks[0]?.instanceId ?? '');
   const [slotB, setSlotB] = useState<string>(hud.activeAttacks[1]?.instanceId ?? '');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -298,9 +326,9 @@ export const FusionLabModal: React.FC<FusionLabModalProps> = ({
         <div className="flex items-center justify-between mb-3">
           <div>
             <div className="text-[11px] font-mono uppercase tracking-widest text-purple-300">
-              Irreversible Synthesis · Min Level {hud.minFusionLevel}
+              {t('fusionSubtitle')} · Lv {hud.minFusionLevel}+
             </div>
-            <h2 className="text-lg font-bold text-slate-100">Attack Fusion Lab</h2>
+            <h2 className="text-lg font-bold text-slate-100">{t('fusionTitle')}</h2>
           </div>
           <button
             type="button"
@@ -312,7 +340,7 @@ export const FusionLabModal: React.FC<FusionLabModalProps> = ({
             }}
             className="px-3 py-1 rounded border border-slate-700 bg-slate-900 text-xs font-mono text-slate-300 cursor-pointer"
           >
-            CLOSE
+            {t('fusionClose')}
           </button>
         </div>
 
@@ -466,7 +494,7 @@ export const FusionLabModal: React.FC<FusionLabModalProps> = ({
                 : 'bg-slate-800 text-slate-500 cursor-not-allowed'
             }`}
           >
-            Confirm Irreversible Fusion
+            {t('fusionExecute')}
           </button>
         </div>
       </div>

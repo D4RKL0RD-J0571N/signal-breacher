@@ -9,21 +9,28 @@
 **Signal Breacher** follows a strict layered architecture with zero dependency-injection bloat and clear separation between pure deterministic logic, GPU/2D presentation, procedural audio, and React shell state:
 
 ```
-Domain (`src/domain/`)      --> Zero DOM/React pure rules, recipes, DAG research lattice
-Engine (`src/engine/`)      --> Fixed-step simulation, LCG PRNG, 0-GC pools, SoA views
-Assets (`src/assets/`)      --> 31-slot asset registry, manifest codec, SpriteAtlasLoader
-Renderer (`src/renderer/`)  --> GLSL ES 3.00 WebGL2 instanced SDFs + Canvas 2D overlay/fallback
-Audio (`src/audio/`)        --> Zero-dependency Web Audio synth with chromatic 35ms gate
-Persistence (`src/persistence/`) --> 16:9 viewport math, v1->v2 migration, FNV-1a cloud envelope
-UI (`src/ui/`)              --> Throttled (~16 Hz) React 19 HUD, overlays & Asset Studio
+Utils (`src/utils/`)         --> Pure math/angle lerp, colors, LCG PRNG, safe storage helpers
+Domain (`src/domain/`)       --> Zero DOM/React pure rules, recipes, DAG lattice, story & swarm specs
+Effects (`src/effects/`)     --> 0-GC EffectsManager (256 particles, 64 shockwaves, 96 arcs, trauma, hitstop)
+Engine (`src/engine/`)       --> Fixed-step simulation, LCG PRNG, 0-GC pools, Escort/Swarm AI, SoA views
+Shaders (`src/shaders/`)     --> GLSL ES 3.00 shaders & 4 tunable presets (Obsidian, Neon, CRT, Void)
+Decorations (`src/decorations/`) --> Orbital station props with SPR/SDF fallback & layer ordering
+Assets (`src/assets/`)       --> 37-slot asset registry, manifest codec, SpriteAtlasLoader
+Renderer (`src/renderer/`)   --> GLSL ES 3.00 WebGL2 instanced SDFs (512 FX slots) + Canvas 2D overlay
+Audio (`src/audio/`)         --> Procedural Web Audio SFX (35ms gate) + 3-style reactive MusicEngine
+I18n (`src/i18n/`)           --> Type-safe EN/ES/FR/DE UI & Story Beat localization
+Persistence (`src/persistence/`) --> Settings, shader/music prefs, v1->v2 migration, FNV-1a Cloud Save v2
+Editor (`src/editor/`)       --> 4-tab In-Game Studio (Assets, Decor, Shaders, Sandbox) + ModPack v2
+UI (`src/ui/`)               --> Throttled (~16 Hz) React 19 HUD, modals & live decoration placement
 ```
 
 ---
 
 ## 2. Deterministic Simulation & Gameplay Systems
 
-### Core Defense & 6-Stage Encounter Director (`src/engine/signalBreacherEngine.ts`)
-- **Logical Coordinate Space**: Fixed `960 × 540` (`16:9`), centered **Breach Core** at `(480, 270)`.
+### Core Defense & 6-Stage Swarm Director (`src/engine/signalBreacherEngine.ts`, `src/engine/swarmSimulation.ts`)
+- **Logical Coordinate Space**: Fixed `1280 × 720` (`16:9`), centered **AEGIS-9 Breach Core** at `(640, 360)`.
+- **Story Beats & Swarm Choreography**: Skippable Sector 1–6 Story Beat transmissions (`src/domain/storyContent.ts`), contextual Level-Up comms, *Galaga* Bezier entry → formation hold → telegraphed dive squads (`src/domain/swarmPatterns.ts`), and interceptable enemy **Void Plasma Bolts**.
 - **PRNG**: Deterministic 32-bit LCG guarantees identical spawn waves, boss cycles, level-up drafts, status procs, and generic fusions for any given seed.
 - **Run Termination Conditions**:
   - `VICTORY`: Defeating the Stage 6 3-phase Sector Boss (**Nullifier Sovereign**).
@@ -35,7 +42,7 @@ UI (`src/ui/`)              --> Throttled (~16 Hz) React 19 HUD, overlays & Asse
 - **Payloads & Status Simulation**: Hits apply kinetic damage or elemental statuses (`shock` tether interrupt, `freeze` movement slow, `fire` floor zones, `corruption` armor shred against Armored Bastions).
 - **Curated + Generic Fusion**: Combining two eligible leveled active weapons destroys both source slots and creates either a bespoke **Curated Evolution** (`Glacial Storm`, `Singularity Virus`, `Tesla Escorts`, `Cinder Barrage`, `Prism Annihilator`) or a stat-merged **Generic Hybrid** sharing both payload effects.
 
-### Zero-GC Memory Discipline (`src/engine/shardPool.ts`)
+- **`EffectsManager` (`src/effects/effectsManager.ts`) & Escort AI (`src/engine/swarmSimulation.ts`)**: All hit-stop, camera trauma, shockwaves, lightning arcs, floating combat texts, and a **256-slot zero-GC radial particle ring buffer** live in `EffectsManager`, packed into WebGL2 (`MAX_FX = 512`, additive `aFxKind = 3`) and 2D fallback passes. Swarm units smoothly orient via `lerpAngle` toward flight vectors or Core center, while **Escort Drones** (`updateEscortDroneSlot`) dynamically look toward nearby threats/Void Bolts or rotate to face **AEGIS-9**'s Core center `(640, 360)`.
 - **240-Slot Shard Ring Buffer**: Pre-allocated typed-slot pool handles dropped Amber Shards, magnetic cursor vacuum acceleration, and `35ms` chromatic audio gating without per-frame allocations.
 - **128-Slot Projectile/Mine/Zone Pool**: Reuses fixed slots for `Rail Darts`, armed `Null Mines`, and `Fire Zones`.
 
@@ -58,11 +65,11 @@ UI (`src/ui/`)              --> Throttled (~16 Hz) React 19 HUD, overlays & Asse
 
 ---
 
-## 4. Art Asset Replacer Studio (`src/assets/`)
+## 4. In-Game Studio, 37 Assets, Shaders, Decorations & Music (`src/assets/`, `src/editor/`, `src/shaders/`, `src/decorations/`, `src/audio/`)
 
-- **`assetPackRegistry.ts`**: Declares `31` strongly typed `AssetSlotId` definitions grouped across `Core & Arena` (7), `Threats & Boss` (7), `Operators` (4), and `Arsenal & Evolutions` (13).
-- **`SpriteAtlasLoader` (`spriteAtlasLoader.ts`)**: Loads default PNGs or custom data-URLs/remote URLs into cached `HTMLImageElement` / offscreen canvas drawables. Already-transparent PNGs pass through unchanged (corner alpha probe `< 24`), while opaque uploads flagged with `chromaKeyBlack: true` automatically run an edge-BFS flood-fill alpha keyer to strip black studio backgrounds cleanly.
-- **Per-Slot & Manifest Controls**: Upload local images via `FileReader`, paste URLs/Data-URIs, force individual slots back to `Vector SDF`, or export/import entire pack configurations as JSON manifests persisted to `localStorage`.
+- **`assetPackRegistry.ts`**: Declares `37` strongly typed `AssetSlotId` definitions with relative `./assets/nanobanana/...` paths (normalizing legacy `/assets/` manifests) grouped across `Core & Arena` (7), `Threats & Boss` (8), `Operators` (5), `Arsenal & Evolutions` (13), and `Decorations` (4).
+- **`InGameEditorOverlay` (`src/editor/`)**: 4-tab studio combining **Assets**, **Decorations** (live click-to-place stage targeting + scale/rotation/layer controls), **Shaders & FX** (4 GLSL presets + live uniform sliders), and **Audio & Sandbox** (soundtrack style switcher, mood tester, and VFX/squad test triggers), backed by `modPackCodec.ts` (`version: 2` Mod Pack JSON export/import with `v1` manifest compatibility).
+- **`MusicEngine` (`src/audio/musicEngine.ts`)**: Zero-dependency Web Audio procedural soundtrack generator offering **Cyber Synthwave**, **Retro Arcade**, and **Deep Ambient** styles that adapt live across `title`, `combat`, `boss`, `critical`, and `summary` moods with pause attenuation.
 
 ---
 

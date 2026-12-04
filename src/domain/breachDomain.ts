@@ -633,7 +633,7 @@ const NODE_BLUEPRINTS: Record<NodeArchetype, NodeBlueprint> = {
     xpYield: 5,
     coreDamage: 8,
     radius: 14,
-    moveSpeed: 38,
+    moveSpeed: 34,
     hitStopSec: 0,
     isElite: false,
     isBoss: false,
@@ -647,7 +647,7 @@ const NODE_BLUEPRINTS: Record<NodeArchetype, NodeBlueprint> = {
     xpYield: 10,
     coreDamage: 18,
     radius: 20,
-    moveSpeed: 24,
+    moveSpeed: 21,
     hitStopSec: 0.02,
     isElite: false,
     isBoss: false,
@@ -816,7 +816,7 @@ export const BreachStatDomain = {
 
     return {
       scannerRadiusMult: Math.min(1.24, 1 + scannerRadiusBonus),
-      vacuumRadius: Math.round(104 * Math.min(1.4, 1 + vacuumRadiusBonus)),
+      vacuumRadius: Math.round(124 * Math.min(1.4, 1 + vacuumRadiusBonus)),
       coreIntegrityBonus: Math.min(30, coreIntegrityBonus),
       overclockCooldownMult: Math.max(0.84, 1 - overclockCdReduction),
       bonusRerolls: Math.min(3, bonusRerolls),

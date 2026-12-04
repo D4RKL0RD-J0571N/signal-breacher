@@ -18,8 +18,14 @@ import {
   resolveSlotUrl,
 } from './assetPackRegistry';
 
-test('ASSET_SLOT_DEFINITIONS covers every enemy, operator, attack, and curated evolution', () => {
-  assert.equal(ASSET_SLOT_DEFINITIONS.length, 31);
+test('ASSET_SLOT_DEFINITIONS covers every enemy, operator, attack, decoration, and curated evolution', () => {
+  assert.equal(ASSET_SLOT_DEFINITIONS.length, 37);
+  assert.ok(ASSET_SLOT_MAP.has('void_bolt'));
+  assert.ok(ASSET_SLOT_MAP.has('relay_ai_portrait'));
+  assert.ok(ASSET_SLOT_MAP.has('decor_relay_pylon'));
+  assert.ok(ASSET_SLOT_MAP.has('decor_nav_beacon'));
+  assert.ok(ASSET_SLOT_MAP.has('decor_orbital_debris'));
+  assert.ok(ASSET_SLOT_MAP.has('decor_nebula_cloud'));
 
   const archetypes: NodeArchetype[] = [
     'square',
@@ -54,7 +60,7 @@ test('AssetOverrideStore supports custom URLs, per-slot SDF disable, and manifes
 
   assert.equal(resolveSlotUrl('breach_core', overrides), 'data:image/png;base64,AAAA');
   assert.equal(resolveSlotUrl('enemy_square', overrides), null);
-  assert.equal(resolveSlotUrl('boss_nullifier', overrides), '/assets/nanobanana/boss_nullifier.png');
+  assert.equal(resolveSlotUrl('boss_nullifier', overrides), './assets/nanobanana/boss_nullifier.png');
 
   const json = exportAssetManifestJson(overrides);
   const imported = importAssetManifestJson(json);
@@ -62,6 +68,21 @@ test('AssetOverrideStore supports custom URLs, per-slot SDF disable, and manifes
   if (imported.ok) {
     assert.equal(imported.overrides.customUrls.breach_core, 'data:image/png;base64,AAAA');
     assert.deepEqual(imported.overrides.disabledSlots, ['enemy_square']);
+  }
+
+  const legacyManifest = importAssetManifestJson(
+    JSON.stringify({
+      version: 1,
+      customUrls: { breach_core: '/assets/nanobanana/breach_core.png' },
+      disabledSlots: [],
+    })
+  );
+  assert.equal(legacyManifest.ok, true);
+  if (legacyManifest.ok) {
+    assert.equal(
+      legacyManifest.overrides.customUrls.breach_core,
+      './assets/nanobanana/breach_core.png'
+    );
   }
 
   const bad = importAssetManifestJson('{"version": 99}');

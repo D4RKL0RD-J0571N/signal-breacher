@@ -23,12 +23,21 @@ import {
   upgradeAttackInstance,
   xpForLevel,
   type AttackInstance,
-  type EncounterStageDef,
   type ModifierId,
   type OperatorDefinition,
   type PassiveInstance,
   type StatusPayloadType,
 } from '../domain/rogueliteContent';
+import {
+  buildSectorStoryBeat,
+  pickLevelUpComms,
+  pickRunDebriefComms,
+  type CommsSnippet,
+  type StoryBeatState,
+} from '../domain/storyContent';
+import { pickSquadTemplateForStage } from '../domain/swarmPatterns';
+import { EffectsManager } from '../effects/effectsManager';
+import type { LocaleId } from '../i18n/types';
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
@@ -36,16 +45,32 @@ import {
   CORE_X,
   CORE_Y,
   type CorruptorTetherView,
+  type DiveTelegraphView,
   type DroneFxView,
   type EngineRenderFrame,
-  type FloatingTextView,
-  type LightningArcFxView,
+  type FlightTrailView,
   type ProjectileSoAView,
-  type ShockwaveFxView,
   type SignalNodeSoAView,
   type SignalShardSoAView,
 } from '../renderer/rendererTypes';
+import { hexToRgbTuple } from '../utils/color';
+import { lerpAngle } from '../utils/math';
 import { ShardPoolAndAudioThrottle, type ShardStepResult } from './shardPool';
+import {
+  MAX_FLIGHT_TRAILS,
+  MAX_NODES,
+  MAX_PENDING_SPAWNS,
+  configurePatternNode,
+  createEmptyNodeSlot,
+  createEmptyPendingSpawnSlot,
+  fillTelegraphAndTrailSoA,
+  queueSquadronSpawns,
+  resetNodeFlightState,
+  stepPatternNodeMovement,
+  stepPendingSquadSpawns,
+  type NodeSlot,
+  type PendingSquadSpawnSlot,
+} from './swarmSimulation';
 
 export type RunOutcome = 'VICTORY' | 'DEFEAT' | 'EXTRACTION';
 
@@ -62,7 +87,9 @@ export type SignalAudioEvent =
   | { type: 'elite_spawn' }
   | { type: 'boss_phase' }
   | { type: 'victory' }
-  | { type: 'defeat' };
+  | { type: 'defeat' }
+  | { type: 'comms_blip' }
+  | { type: 'bolt_intercept' };
 
 export type ChoiceOfferKind =
   | 'new_attack'
@@ -127,6 +154,7 @@ export interface RunSummarySnapshot {
     damageDealt: number;
   }>;
   newlyDiscovered: string[];
+  debriefComms: CommsSnippet;
 }
 
 export interface HudSnapshot {
@@ -169,6 +197,8 @@ export interface HudSnapshot {
   minFusionLevel: number;
   pendingChoice: PendingLevelChoice | null;
   pendingReplacementOffer: RunChoiceOffer | null;
+  pendingStoryBeat: StoryBeatState | null;
+  levelUpComms: CommsSnippet | null;
   lastRunSummary: RunSummarySnapshot | null;
   bestNodesCleared: number;
   bestShardsInRun: number;
@@ -192,56 +222,9 @@ export interface PersistedEngineState {
   codex: CodexDiscoveryState;
 }
 
-interface NodeSlot {
-  active: boolean;
-  dissolving: boolean;
-  dissolveAge: number;
-  archetype: NodeArchetype;
-  kindNum: number;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  radius: number;
-  rotation: number;
-  rotSpeed: number;
-  phase: number;
-  hp: number;
-  maxHp: number;
-  armor: number;
-  baseShards: number;
-  xpYield: number;
-  coreDamage: number;
-  hitStopSec: number;
-  flashTimer: number;
-  scalePunch: number;
-  corruptorContactSec: number;
-  tetherChargeSec: number;
-  ageSec: number;
-  isElite: boolean;
-  isBoss: boolean;
-  // Status effects
-  shockTimer: number;
-  freezeTimer: number;
-  fireTimer: number;
-  fireStacks: number;
-  fireTickAccum: number;
-  corruptionTimer: number;
-  corruptionStacks: number;
-  corruptionTickAccum: number;
-  // Boss state
-  bossPhase: 1 | 2 | 3;
-  bossShieldTimer: number;
-  bossExposedTimer: number;
-  bossChannelTimer: number;
-  bossShockIcd: number;
-  bossSpawnTimer: number;
-  bossEnraged: boolean;
-}
-
 interface ProjectileSlot {
   active: boolean;
-  ptype: 0 | 1 | 2; // 0 = dart, 1 = mine, 2 = fire zone
+  ptype: 0 | 1 | 2 | 3; // 0 = dart, 1 = mine, 2 = fire zone, 3 = enemy void bolt
   x: number;
   y: number;
   vx: number;
@@ -262,58 +245,15 @@ interface ProjectileSlot {
   b: number;
 }
 
-interface ShockwaveSlot {
-  active: boolean;
-  x: number;
-  y: number;
-  startRadius: number;
-  endRadius: number;
-  thickness: number;
-  age: number;
-  duration: number;
-  r: number;
-  g: number;
-  b: number;
-}
-
-interface ArcSlot {
-  active: boolean;
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  jitterX: number;
-  jitterY: number;
-  age: number;
-  duration: number;
-  r: number;
-  g: number;
-  b: number;
-}
-
-interface FloatingTextSlot {
-  active: boolean;
-  x: number;
-  y: number;
-  vy: number;
-  age: number;
-  duration: number;
-  text: string;
-  color: string;
-}
-
 interface DroneSlot {
   x: number;
   y: number;
   angle: number;
+  facing: number;
   tickAccum: number;
 }
 
-const MAX_NODES = 240;
-const MAX_PROJECTILES = 128;
-const MAX_SHOCKWAVES = 64;
-const MAX_ARCS = 96;
-const MAX_FLOATING_TEXTS = 64;
+const MAX_PROJECTILES = 192;
 const MAX_DRONES = 12;
 const KO_DISSOLVE_SEC = 0.24;
 
@@ -355,16 +295,10 @@ function archetypeRgb(archetype: NodeArchetype): [number, number, number] {
   }
 }
 
-function hexToRgbTuple(hex: string): [number, number, number] {
-  const clean = hex.replace('#', '');
-  if (clean.length !== 6) return [34 / 255, 211 / 255, 238 / 255];
-  const n = parseInt(clean, 16);
-  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
-}
-
 export class SignalBreacherEngine {
   readonly graph: UpgradeGraphRuntime;
   readonly shardPool: ShardPoolAndAudioThrottle;
+  readonly effects = new EffectsManager();
 
   private rngState: number;
   private phase: RunPhase = RunPhase.Title;
@@ -418,31 +352,24 @@ export class SignalBreacherEngine {
   private passives: PassiveInstance[] = [];
   private pendingChoice: PendingLevelChoice | null = null;
   private pendingReplacementOffer: RunChoiceOffer | null = null;
+  private storyBeatsEnabled = false;
+  private pendingStoryBeat: StoryBeatState | null = null;
+  private locale: LocaleId = 'en';
   private offerSeq = 1;
 
   private cursorX = CORE_X;
-  private cursorY = 140;
+  private cursorY = 180;
   private spawnTimer = 0;
   private overclockCooldownRemaining = 0;
-  private hitStopTimer = 0;
-  private cameraTrauma = 0;
-  private shakeTime = 0;
-  private reducedMotion = false;
-  private screenShakePct = 100;
 
   private lastRunSummary: RunSummarySnapshot | null = null;
 
   private readonly nodes: NodeSlot[];
+  private readonly pendingSpawns: PendingSquadSpawnSlot[];
   private readonly projectiles: ProjectileSlot[];
-  private readonly shockwaves: ShockwaveSlot[];
-  private readonly arcs: ArcSlot[];
-  private readonly floatingTexts: FloatingTextSlot[];
   private readonly drones: DroneSlot[];
 
   private projectileCursor = 0;
-  private shockwaveCursor = 0;
-  private arcCursor = 0;
-  private floatingTextCursor = 0;
 
   private readonly shardStepResult: ShardStepResult = {
     collectedValue: 0,
@@ -500,32 +427,6 @@ export class SignalBreacherEngine {
     ptype: new Uint8Array(MAX_PROJECTILES),
   };
 
-  private readonly shockwaveSoA: ShockwaveFxView = {
-    count: 0,
-    x: new Float32Array(MAX_SHOCKWAVES),
-    y: new Float32Array(MAX_SHOCKWAVES),
-    radius: new Float32Array(MAX_SHOCKWAVES),
-    thickness: new Float32Array(MAX_SHOCKWAVES),
-    r: new Float32Array(MAX_SHOCKWAVES),
-    g: new Float32Array(MAX_SHOCKWAVES),
-    b: new Float32Array(MAX_SHOCKWAVES),
-    alpha: new Float32Array(MAX_SHOCKWAVES),
-  };
-
-  private readonly arcSoA: LightningArcFxView = {
-    count: 0,
-    x1: new Float32Array(MAX_ARCS),
-    y1: new Float32Array(MAX_ARCS),
-    x2: new Float32Array(MAX_ARCS),
-    y2: new Float32Array(MAX_ARCS),
-    jitterX: new Float32Array(MAX_ARCS),
-    jitterY: new Float32Array(MAX_ARCS),
-    r: new Float32Array(MAX_ARCS),
-    g: new Float32Array(MAX_ARCS),
-    b: new Float32Array(MAX_ARCS),
-    alpha: new Float32Array(MAX_ARCS),
-  };
-
   private readonly droneSoA: DroneFxView = {
     count: 0,
     x: new Float32Array(MAX_DRONES),
@@ -534,20 +435,32 @@ export class SignalBreacherEngine {
     angle: new Float32Array(MAX_DRONES),
   };
 
-  private readonly floatingTextSoA: FloatingTextView = {
-    count: 0,
-    x: new Float32Array(MAX_FLOATING_TEXTS),
-    y: new Float32Array(MAX_FLOATING_TEXTS),
-    alpha: new Float32Array(MAX_FLOATING_TEXTS),
-    text: new Array<string>(MAX_FLOATING_TEXTS).fill(''),
-    color: new Array<string>(MAX_FLOATING_TEXTS).fill('#F59E0B'),
-  };
-
   private readonly tetherSoA: CorruptorTetherView = {
     count: 0,
     x: new Float32Array(MAX_NODES),
     y: new Float32Array(MAX_NODES),
     chargeRatio: new Float32Array(MAX_NODES),
+  };
+
+  private readonly diveTelegraphSoA: DiveTelegraphView = {
+    count: 0,
+    x1: new Float32Array(MAX_NODES),
+    y1: new Float32Array(MAX_NODES),
+    x2: new Float32Array(MAX_NODES),
+    y2: new Float32Array(MAX_NODES),
+    ratio: new Float32Array(MAX_NODES),
+  };
+
+  private readonly flightTrailSoA: FlightTrailView = {
+    count: 0,
+    x1: new Float32Array(MAX_FLIGHT_TRAILS),
+    y1: new Float32Array(MAX_FLIGHT_TRAILS),
+    x2: new Float32Array(MAX_FLIGHT_TRAILS),
+    y2: new Float32Array(MAX_FLIGHT_TRAILS),
+    r: new Float32Array(MAX_FLIGHT_TRAILS),
+    g: new Float32Array(MAX_FLIGHT_TRAILS),
+    b: new Float32Array(MAX_FLIGHT_TRAILS),
+    alpha: new Float32Array(MAX_FLIGHT_TRAILS),
   };
 
   private readonly renderFrame: EngineRenderFrame;
@@ -576,50 +489,10 @@ export class SignalBreacherEngine {
       }
     }
 
-    this.nodes = Array.from({ length: MAX_NODES }, () => ({
-      active: false,
-      dissolving: false,
-      dissolveAge: 0,
-      archetype: 'square' as NodeArchetype,
-      kindNum: 0,
-      x: 0,
-      y: 0,
-      vx: 0,
-      vy: 0,
-      radius: 14,
-      rotation: 0,
-      rotSpeed: 0,
-      phase: 0,
-      hp: 18,
-      maxHp: 18,
-      armor: 0,
-      baseShards: 2,
-      xpYield: 5,
-      coreDamage: 8,
-      hitStopSec: 0,
-      flashTimer: 0,
-      scalePunch: 1,
-      corruptorContactSec: 0,
-      tetherChargeSec: 0,
-      ageSec: 0,
-      isElite: false,
-      isBoss: false,
-      shockTimer: 0,
-      freezeTimer: 0,
-      fireTimer: 0,
-      fireStacks: 0,
-      fireTickAccum: 0,
-      corruptionTimer: 0,
-      corruptionStacks: 0,
-      corruptionTickAccum: 0,
-      bossPhase: 1,
-      bossShieldTimer: 0,
-      bossExposedTimer: 0,
-      bossChannelTimer: 0,
-      bossShockIcd: 0,
-      bossSpawnTimer: 0,
-      bossEnraged: false,
-    }));
+    this.nodes = Array.from({ length: MAX_NODES }, () => createEmptyNodeSlot());
+    this.pendingSpawns = Array.from({ length: MAX_PENDING_SPAWNS }, () =>
+      createEmptyPendingSpawnSlot()
+    );
 
     this.projectiles = Array.from({ length: MAX_PROJECTILES }, () => ({
       active: false,
@@ -644,50 +517,11 @@ export class SignalBreacherEngine {
       b: 238 / 255,
     }));
 
-    this.shockwaves = Array.from({ length: MAX_SHOCKWAVES }, () => ({
-      active: false,
-      x: 0,
-      y: 0,
-      startRadius: 10,
-      endRadius: 80,
-      thickness: 3,
-      age: 0,
-      duration: 0.25,
-      r: 34 / 255,
-      g: 211 / 255,
-      b: 238 / 255,
-    }));
-
-    this.arcs = Array.from({ length: MAX_ARCS }, () => ({
-      active: false,
-      x1: 0,
-      y1: 0,
-      x2: 0,
-      y2: 0,
-      jitterX: 0,
-      jitterY: 0,
-      age: 0,
-      duration: 0.16,
-      r: 103 / 255,
-      g: 232 / 255,
-      b: 249 / 255,
-    }));
-
-    this.floatingTexts = Array.from({ length: MAX_FLOATING_TEXTS }, () => ({
-      active: false,
-      x: 0,
-      y: 0,
-      vy: -36,
-      age: 0,
-      duration: 0.65,
-      text: '',
-      color: '#F59E0B',
-    }));
-
     this.drones = Array.from({ length: MAX_DRONES }, (_, idx) => ({
       x: CORE_X,
       y: CORE_Y,
       angle: (idx * Math.PI * 2) / MAX_DRONES,
+      facing: (idx * Math.PI * 2) / MAX_DRONES + Math.PI,
       tickAccum: 0,
     }));
 
@@ -697,7 +531,7 @@ export class SignalBreacherEngine {
       shakeY: 0,
       cursorX: this.cursorX,
       cursorY: this.cursorY,
-      scannerRadius: 54,
+      scannerRadius: 60,
       vacuumRadius: this.research.vacuumRadius,
       overclockReadyRatio: 1,
       coreX: CORE_X,
@@ -718,11 +552,14 @@ export class SignalBreacherEngine {
       nodes: this.nodeSoA,
       shards: this.shardSoA,
       projectiles: this.projectileSoA,
-      shockwaves: this.shockwaveSoA,
-      arcs: this.arcSoA,
+      shockwaves: this.effects.shockwaveSoA,
+      arcs: this.effects.arcSoA,
+      particles: this.effects.particleSoA,
       drones: this.droneSoA,
-      floatingTexts: this.floatingTextSoA,
+      floatingTexts: this.effects.floatingTextSoA,
       corruptorTethers: this.tetherSoA,
+      diveTelegraphs: this.diveTelegraphSoA,
+      flightTrails: this.flightTrailSoA,
     };
 
     this.seedAmbientTitleNodes();
@@ -733,9 +570,30 @@ export class SignalBreacherEngine {
     return this.rngState / 4294967296;
   }
 
-  setVisualPreferences(reducedMotion: boolean, screenShakePct: number): void {
-    this.reducedMotion = reducedMotion;
-    this.screenShakePct = Math.max(0, Math.min(100, screenShakePct));
+  setVisualPreferences(
+    reducedMotion: boolean,
+    screenShakePct: number,
+    particleDensity = 1
+  ): void {
+    this.effects.setPreferences(reducedMotion, screenShakePct, particleDensity);
+  }
+
+  /** Sets the active UI/dialogue locale and refreshes any open Story Beat text. */
+  setLocale(locale: LocaleId): void {
+    this.locale = locale;
+    if (this.pendingStoryBeat) {
+      const stageNum = ENCOUNTER_STAGES[this.stageIndex].stage;
+      const prevIdx = this.pendingStoryBeat.lineIndex;
+      const refreshed = buildSectorStoryBeat(stageNum, this.currentOperator.id, locale);
+      this.pendingStoryBeat = {
+        ...refreshed,
+        lineIndex: Math.min(prevIdx, refreshed.lines.length - 1),
+      };
+    }
+  }
+
+  getCameraTrauma(): number {
+    return this.effects.getCameraTrauma();
   }
 
   setCursor(x: number, y: number): void {
@@ -764,10 +622,6 @@ export class SignalBreacherEngine {
     return { x: this.cursorX, y: this.cursorY };
   }
 
-  getCameraTrauma(): number {
-    return this.cameraTrauma;
-  }
-
   getCoreIntegrity(): number {
     return this.coreIntegrity;
   }
@@ -790,6 +644,36 @@ export class SignalBreacherEngine {
 
   getPendingChoice(): PendingLevelChoice | null {
     return this.pendingChoice;
+  }
+
+  /** Enables or disables interactive Story Beat pauses on sector transitions. */
+  setStoryBeatsEnabled(enabled: boolean): void {
+    this.storyBeatsEnabled = enabled;
+    if (!enabled) this.pendingStoryBeat = null;
+  }
+
+  /** Returns the currently active Story Beat comms state, if any. */
+  getPendingStoryBeat(): StoryBeatState | null {
+    return this.pendingStoryBeat;
+  }
+
+  /** Advances to the next Story Beat line or dismisses when finished. */
+  advanceStoryBeat(): void {
+    if (!this.pendingStoryBeat) return;
+    if (this.pendingStoryBeat.lineIndex + 1 < this.pendingStoryBeat.lines.length) {
+      this.pendingStoryBeat = {
+        ...this.pendingStoryBeat,
+        lineIndex: this.pendingStoryBeat.lineIndex + 1,
+      };
+      this.pushAudioEvent({ type: 'comms_blip' });
+    } else {
+      this.pendingStoryBeat = null;
+    }
+  }
+
+  /** Immediately skips the active Story Beat transmission. */
+  skipStoryBeat(): void {
+    this.pendingStoryBeat = null;
   }
 
   getStageNumber(): number {
@@ -855,7 +739,7 @@ export class SignalBreacherEngine {
 
   private getEffectiveScannerRadius(): number {
     const pulse = this.activeAttacks.find((a) => a.delivery === 'pulse');
-    const base = pulse ? pulse.radius : 54;
+    const base = pulse ? pulse.radius : 60;
     return Math.round(
       base * this.currentOperator.scannerRadiusMult * this.research.scannerRadiusMult
     );
@@ -905,26 +789,23 @@ export class SignalBreacherEngine {
       this.nodes[i].active = false;
       this.nodes[i].dissolving = false;
     }
+    for (let i = 0; i < MAX_PENDING_SPAWNS; i++) {
+      this.pendingSpawns[i].active = false;
+    }
     for (let i = 0; i < MAX_PROJECTILES; i++) {
       this.projectiles[i].active = false;
     }
-    for (let i = 0; i < MAX_SHOCKWAVES; i++) {
-      this.shockwaves[i].active = false;
-    }
-    for (let i = 0; i < MAX_ARCS; i++) {
-      this.arcs[i].active = false;
-    }
-    for (let i = 0; i < MAX_FLOATING_TEXTS; i++) {
-      this.floatingTexts[i].active = false;
-    }
+    this.effects.reset();
     this.shardPool.reset(true);
     this.audioEvents.length = 0;
     this.destroyedSignals.length = 0;
-    this.hitStopTimer = 0;
-    this.cameraTrauma = 0;
   }
 
-  startRun(operatorIdOverride?: string, overdriveOverride?: boolean): void {
+  startRun(
+    operatorIdOverride?: string,
+    overdriveOverride?: boolean,
+    options?: { suppressStoryBeat?: boolean }
+  ): void {
     this.research = BreachStatDomain.computeEffectiveResearch(this.graph.getLevelsMap());
     if (operatorIdOverride && this.research.unlockedOperatorIds.has(operatorIdOverride)) {
       this.selectedOperatorId = operatorIdOverride;
@@ -977,6 +858,7 @@ export class SignalBreacherEngine {
     this.overclockCooldownRemaining = 0;
     this.pendingChoice = null;
     this.pendingReplacementOffer = null;
+    this.pendingStoryBeat = null;
 
     this.activeAttacks = this.currentOperator.startingAttackIds.map((defId) => {
       const inst = createAttackInstance(defId, `atk_${this.nextInstanceSeq++}`);
@@ -988,16 +870,20 @@ export class SignalBreacherEngine {
 
     this.recordCodexDiscovery('operators', this.currentOperator.id, this.currentOperator.name);
 
-    // Spawn 4 initial perimeter threats away from Core
-    for (let i = 0; i < 4; i++) {
-      const arch: NodeArchetype = i === 3 ? 'gold' : 'square';
-      this.spawnPerimeterEnemy(arch);
+    // Launch opening Galaga scout wing + 1 Shard Harvester
+    this.spawnSquadronWave(1);
+    this.spawnPerimeterEnemy('gold');
+
+    if (this.storyBeatsEnabled && !options?.suppressStoryBeat) {
+      this.pendingStoryBeat = buildSectorStoryBeat(1, this.currentOperator.id, this.locale);
+      this.pushAudioEvent({ type: 'comms_blip' });
     }
   }
 
   returnToTitle(): void {
     this.pendingChoice = null;
     this.pendingReplacementOffer = null;
+    this.pendingStoryBeat = null;
     this.phase = RunPhase.Title;
     this.seedAmbientTitleNodes();
   }
@@ -1054,16 +940,114 @@ export class SignalBreacherEngine {
     return this.spawnSpecificNode(archetype, x, y);
   }
 
-  private pickStageArchetype(stage: EncounterStageDef): NodeArchetype {
-    const entries = Object.entries(stage.weights) as Array<[NodeArchetype, number]>;
-    let sum = 0;
-    for (const [, w] of entries) sum += w;
-    let roll = this.nextRng() * Math.max(0.001, sum);
-    for (const [arch, w] of entries) {
-      roll -= w;
-      if (roll <= 0) return arch;
+  private spawnSquadronWave(stageNum: number): void {
+    const template = pickSquadTemplateForStage(stageNum, this.nextRng());
+    const edge = Math.floor(this.nextRng() * 4);
+    const baseAngle = this.nextRng() * Math.PI * 2;
+    const sweepSide = this.nextRng() < 0.5 ? -1 : 1;
+    queueSquadronSpawns(this.pendingSpawns, template, edge, baseAngle, sweepSide, (item) => {
+      this.spawnSquadronMember(item);
+    });
+  }
+
+  private spawnSquadronMember(item: PendingSquadSpawnSlot): number {
+    const idx = this.spawnSpecificNode(item.archetype, CORE_X, 36);
+    if (idx < 0) return -1;
+    configurePatternNode(
+      this.nodes[idx],
+      item.patternId,
+      item.edge,
+      item.targetAngle,
+      item.formRadius,
+      item.sweepSide,
+      item.entryDurSec,
+      item.holdDurSec
+    );
+    return idx;
+  }
+
+  private spawnEliteWithEscort(archetype: 'elite_aegis' | 'elite_vortex'): void {
+    const edge = Math.floor(this.nextRng() * 4);
+    const baseAngle = this.nextRng() * Math.PI * 2;
+    const sweepSide = this.nextRng() < 0.5 ? -1 : 1;
+    queueSquadronSpawns(
+      this.pendingSpawns,
+      {
+        patternId: 'warden_escort',
+        members: [archetype, 'square', 'square', 'square'],
+        staggerSec: 0.24,
+        entryDurSec: 2.1,
+        holdDurSec: 2.4,
+        formRadius: 235,
+      },
+      edge,
+      baseAngle,
+      sweepSide,
+      (item) => {
+        this.spawnSquadronMember(item);
+      }
+    );
+  }
+
+  private spawnVoidBolts(
+    srcX: number,
+    srcY: number,
+    count: number,
+    spreadRad: number,
+    speed: number,
+    damage: number
+  ): void {
+    const baseAng = Math.atan2(CORE_Y - srcY, CORE_X - srcX);
+    for (let i = 0; i < count; i++) {
+      const offset = count === 1 ? 0 : (i - (count - 1) * 0.5) * spreadRad;
+      const ang = baseAng + offset;
+      this.spawnProjectile(
+        3,
+        srcX,
+        srcY,
+        Math.cos(ang) * speed,
+        Math.sin(ang) * speed,
+        8,
+        damage,
+        'kinetic',
+        0,
+        0,
+        false,
+        '',
+        7.5,
+        '#FB7185'
+      );
     }
-    return 'square';
+  }
+
+  private interceptEnemyBoltsInCircle(cx: number, cy: number, radius: number): number {
+    let cleared = 0;
+    for (let i = 0; i < MAX_PROJECTILES; i++) {
+      const p = this.projectiles[i];
+      if (!p.active || p.ptype !== 3) continue;
+      if (Math.hypot(p.x - cx, p.y - cy) <= radius + p.radius) {
+        p.active = false;
+        cleared++;
+        this.combo += 1;
+        this.comboDecayTimer = 2.6;
+        if (this.combo > this.peakComboThisRun) this.peakComboThisRun = this.combo;
+        this.spawnShockwave(p.x, p.y, 4, 22, 2, 0.18, 103 / 255, 232 / 255, 249 / 255);
+        this.effects.spawnParticleBurst(
+          p.x,
+          p.y,
+          6,
+          45,
+          125,
+          244 / 255,
+          114 / 255,
+          182 / 255,
+          () => this.nextRng(),
+          2.4
+        );
+      }
+    }
+    if (cleared > 0) this.pushAudioEvent({ type: 'bolt_intercept' });
+    return cleared;
   }
 
   spawnSpecificNode(archetype: NodeArchetype, x: number, y: number): number {
@@ -1118,6 +1102,7 @@ export class SignalBreacherEngine {
       slot.bossShockIcd = 0;
       slot.bossSpawnTimer = 4.5;
       slot.bossEnraged = false;
+      resetNodeFlightState(slot);
 
       if (this.phase === RunPhase.ActiveRun) {
         this.recordCodexDiscovery('enemies', archetype, bp.label);
@@ -1128,9 +1113,9 @@ export class SignalBreacherEngine {
   }
 
   private spawnBossNullifier(): number {
-    const idx = this.spawnSpecificNode('boss_nullifier', CORE_X, 66);
+    const idx = this.spawnSpecificNode('boss_nullifier', CORE_X, 96);
     if (idx >= 0) {
-      this.spawnFloatingText(CORE_X, 110, 'BOSS: NULLIFIER SOVEREIGN', '#F43F5E');
+      this.spawnFloatingText(CORE_X, 140, 'BOSS: NULLIFIER SOVEREIGN', '#F43F5E');
       this.pushAudioEvent({ type: 'boss_phase' });
     }
     return idx;
@@ -1145,7 +1130,7 @@ export class SignalBreacherEngine {
   }
 
   private addTrauma(amount: number): void {
-    this.cameraTrauma = Math.min(1, this.cameraTrauma + amount);
+    this.effects.addTrauma(amount);
   }
 
   private spawnShockwave(
@@ -1159,19 +1144,7 @@ export class SignalBreacherEngine {
     g: number,
     b: number
   ): void {
-    const sw = this.shockwaves[this.shockwaveCursor];
-    this.shockwaveCursor = (this.shockwaveCursor + 1) % MAX_SHOCKWAVES;
-    sw.active = true;
-    sw.x = x;
-    sw.y = y;
-    sw.startRadius = startRadius;
-    sw.endRadius = endRadius;
-    sw.thickness = thickness;
-    sw.age = 0;
-    sw.duration = duration;
-    sw.r = r;
-    sw.g = g;
-    sw.b = b;
+    this.effects.spawnShockwave(x, y, startRadius, endRadius, thickness, duration, r, g, b);
   }
 
   private spawnArc(
@@ -1183,44 +1156,40 @@ export class SignalBreacherEngine {
     g = 232 / 255,
     b = 249 / 255
   ): void {
-    const arc = this.arcs[this.arcCursor];
-    this.arcCursor = (this.arcCursor + 1) % MAX_ARCS;
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const len = Math.hypot(dx, dy) || 1;
-    const nx = -dy / len;
-    const ny = dx / len;
-    const offset = (this.nextRng() - 0.5) * Math.min(28, len * 0.25);
-
-    arc.active = true;
-    arc.x1 = x1;
-    arc.y1 = y1;
-    arc.x2 = x2;
-    arc.y2 = y2;
-    arc.jitterX = (x1 + x2) * 0.5 + nx * offset;
-    arc.jitterY = (y1 + y2) * 0.5 + ny * offset;
-    arc.age = 0;
-    arc.duration = 0.16;
-    arc.r = r;
-    arc.g = g;
-    arc.b = b;
+    this.effects.spawnArc(x1, y1, x2, y2, () => this.nextRng(), r, g, b);
   }
 
   private spawnFloatingText(x: number, y: number, text: string, color: string): void {
-    const ft = this.floatingTexts[this.floatingTextCursor];
-    this.floatingTextCursor = (this.floatingTextCursor + 1) % MAX_FLOATING_TEXTS;
-    ft.active = true;
-    ft.x = x;
-    ft.y = y;
-    ft.vy = -34;
-    ft.age = 0;
-    ft.duration = 0.7;
-    ft.text = text;
-    ft.color = color;
+    this.effects.spawnFloatingText(x, y, text, color);
+  }
+
+  /** Triggers a live VFX or squadron sandbox preview (used by In-Game Studio). */
+  triggerSandboxEffect(kind: 'shockwave' | 'shatter' | 'wing' | 'bolts'): void {
+    const cx = this.cursorX;
+    const cy = this.cursorY;
+    if (kind === 'shockwave') {
+      this.spawnShockwave(cx, cy, 14, 130, 4, 0.32, 34 / 255, 211 / 255, 238 / 255);
+      this.effects.spawnParticleBurst(cx, cy, 18, 60, 190, 34 / 255, 211 / 255, 238 / 255, () => this.nextRng(), 3.2);
+      this.addTrauma(0.24);
+      this.pushAudioEvent({ type: 'overclock' });
+    } else if (kind === 'shatter') {
+      this.effects.spawnParticleBurst(cx, cy, 24, 50, 210, 245 / 255, 158 / 255, 11 / 255, () => this.nextRng(), 3.5);
+      this.spawnFloatingText(cx, cy - 14, 'SANDBOX BURST', '#FDE68A');
+      this.pushAudioEvent({ type: 'shatter', archetype: 'gold' });
+    } else if (kind === 'wing' && this.phase === RunPhase.ActiveRun) {
+      this.spawnSquadronWave(Math.max(1, this.getStageNumber()));
+    } else if (kind === 'bolts' && this.phase === RunPhase.ActiveRun) {
+      this.spawnVoidBolts(CORE_X - 240, 120, 3, 0.25, 92, 4);
+    }
+  }
+
+  /** Returns active drone facing angle in radians for tests. */
+  getDroneFacingForTesting(index: number): number {
+    return this.drones[index]?.facing ?? 0;
   }
 
   private spawnProjectile(
-    ptype: 0 | 1 | 2,
+    ptype: 0 | 1 | 2 | 3,
     x: number,
     y: number,
     vx: number,
@@ -1244,7 +1213,7 @@ export class SignalBreacherEngine {
     slot.y = y;
     slot.vx = vx;
     slot.vy = vy;
-    slot.rotation = ptype === 0 ? Math.atan2(vy, vx) : 0;
+    slot.rotation = ptype === 0 || ptype === 3 ? Math.atan2(vy, vx) : 0;
     slot.radius = radius;
     slot.damage = damage;
     slot.payload = payload;
@@ -1293,6 +1262,18 @@ export class SignalBreacherEngine {
     this.coreFlashTimer = 0.22;
     this.lastCoreDamageSource = sourceLabel;
     this.addTrauma(0.32);
+    this.effects.spawnParticleBurst(
+      CORE_X,
+      CORE_Y,
+      10,
+      55,
+      155,
+      244 / 255,
+      63 / 255,
+      94 / 255,
+      () => this.nextRng(),
+      3.0
+    );
     this.spawnFloatingText(CORE_X, CORE_Y - 34, `-${dmg} CORE`, '#FB7185');
     this.pushAudioEvent({ type: 'core_hit' });
 
@@ -1528,6 +1509,19 @@ export class SignalBreacherEngine {
     }
 
     this.spawnFloatingText(node.x, node.y - 10, `+${shardYield}`, '#FDE68A');
+    const [pr, pg, pb] = archetypeRgb(node.archetype);
+    this.effects.spawnParticleBurst(
+      node.x,
+      node.y,
+      node.isBoss ? 28 : node.isElite ? 18 : 10,
+      45,
+      175,
+      pr,
+      pg,
+      pb,
+      () => this.nextRng(),
+      node.isElite || node.isBoss ? 3.5 : 2.6
+    );
     this.destroyedSignals.push({
       x: node.x,
       y: node.y,
@@ -1537,8 +1531,8 @@ export class SignalBreacherEngine {
     });
     this.pushAudioEvent({ type: 'shatter', archetype: node.archetype });
 
-    if (!this.reducedMotion && node.hitStopSec > 0) {
-      this.hitStopTimer = Math.max(this.hitStopTimer, node.hitStopSec);
+    if (node.hitStopSec > 0) {
+      this.effects.triggerHitStop(node.hitStopSec);
     }
 
     if (node.archetype === 'hex') this.addTrauma(0.12);
@@ -1626,9 +1620,20 @@ export class SignalBreacherEngine {
 
   // ---------------- Active Overclock & Modular Attacks ----------------
 
+  /** Spawns an interceptable enemy Void Plasma Bolt toward a target vector (used by tests). */
+  spawnVoidBoltForTesting(x: number, y: number, vx: number, vy: number, damage = 4): void {
+    this.spawnProjectile(3, x, y, vx, vy, 8, damage, 'kinetic', 0, 0, false, '', 7.5, '#FB7185');
+  }
+
   triggerOverclockPulse(): boolean {
     if (this.phase !== RunPhase.ActiveRun) return false;
-    if (this.pendingChoice !== null || this.pendingReplacementOffer !== null) return false;
+    if (
+      this.pendingChoice !== null ||
+      this.pendingReplacementOffer !== null ||
+      this.pendingStoryBeat !== null
+    ) {
+      return false;
+    }
     if (this.overclockCooldownRemaining > 0) return false;
 
     this.overclockCooldownRemaining = this.getEffectiveOverclockCooldown();
@@ -1664,9 +1669,22 @@ export class SignalBreacherEngine {
       238 / 255
     );
     this.addTrauma(0.36);
+    this.effects.spawnParticleBurst(
+      this.cursorX,
+      this.cursorY,
+      14,
+      65,
+      205,
+      34 / 255,
+      211 / 255,
+      238 / 255,
+      () => this.nextRng(),
+      3.1
+    );
     this.pushAudioEvent({ type: 'overclock' });
 
     let anyShattered = false;
+    this.interceptEnemyBoltsInCircle(this.cursorX, this.cursorY, radius);
     for (let i = 0; i < MAX_NODES; i++) {
       const node = this.nodes[i];
       if (!node.active || node.dissolving) continue;
@@ -1682,11 +1700,70 @@ export class SignalBreacherEngine {
       }
     }
 
-    if (anyShattered && !this.reducedMotion) {
-      this.hitStopTimer = Math.max(this.hitStopTimer, 0.025);
+    if (anyShattered) {
+      this.effects.triggerHitStop(0.025);
     }
 
     return true;
+  }
+
+  private updateEscortDroneSlot(
+    slot: DroneSlot,
+    d: number,
+    count: number,
+    orbitR: number,
+    speed: number,
+    scanR: number,
+    simDt: number
+  ): void {
+    slot.angle = (slot.angle + speed * simDt) % (Math.PI * 2);
+    const phaseAngle = slot.angle + (d * Math.PI * 2) / count;
+    const baseX = CORE_X + Math.cos(phaseAngle) * orbitR;
+    const baseY = CORE_Y + Math.sin(phaseAngle) * (orbitR * 0.65);
+
+    // Locate nearest threatening enemy or Void Bolt within guard range
+    let bestDistSq = Math.pow(scanR * 2.8, 2);
+    let targetX = CORE_X;
+    let targetY = CORE_Y;
+    let foundThreat = false;
+
+    for (let i = 0; i < MAX_NODES; i++) {
+      const n = this.nodes[i];
+      if (!n.active || n.dissolving) continue;
+      const d2 = (n.x - baseX) * (n.x - baseX) + (n.y - baseY) * (n.y - baseY);
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        targetX = n.x;
+        targetY = n.y;
+        foundThreat = true;
+      }
+    }
+    for (let i = 0; i < MAX_PROJECTILES; i++) {
+      const p = this.projectiles[i];
+      if (!p.active || p.ptype !== 3) continue;
+      const d2 = (p.x - baseX) * (p.x - baseX) + (p.y - baseY) * (p.y - baseY);
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        targetX = p.x;
+        targetY = p.y;
+        foundThreat = true;
+      }
+    }
+
+    if (foundThreat) {
+      const dx = targetX - baseX;
+      const dy = targetY - baseY;
+      const dist = Math.hypot(dx, dy) || 1;
+      const pull = Math.min(34, dist * 0.3);
+      slot.x = baseX + (dx / dist) * pull;
+      slot.y = baseY + (dy / dist) * pull;
+    } else {
+      slot.x = baseX;
+      slot.y = baseY;
+    }
+
+    const desiredFacing = Math.atan2(targetY - slot.y, targetX - slot.x);
+    slot.facing = lerpAngle(slot.facing, desiredFacing, Math.min(1, simDt * 12));
   }
 
   private stepAttacks(simDt: number): void {
@@ -1695,19 +1772,22 @@ export class SignalBreacherEngine {
     for (let aIdx = 0; aIdx < this.activeAttacks.length; aIdx++) {
       const atk = this.activeAttacks[aIdx];
 
-      // Drone orbits update continuously
+      // Drone orbits update continuously with Core/threat facing AI
       if (atk.delivery === 'drone') {
-        const orbitR = atk.fusionRecipeId === 'evo_tesla_escorts' ? 145 : 172;
+        const orbitR = atk.fusionRecipeId === 'evo_tesla_escorts' ? 185 : 215;
         const speed = atk.fusionRecipeId === 'evo_tesla_escorts' ? 1.35 : 0.95;
+        const scanR = atk.radius * this.currentOperator.droneAndMineRadiusMult;
         const count = Math.min(6, Math.max(1, atk.droneCount));
         for (let d = 0; d < count && totalDroneSlotOffset + d < MAX_DRONES; d++) {
-          const slot = this.drones[totalDroneSlotOffset + d];
-          slot.angle =
-            (slot.angle + speed * simDt) % (Math.PI * 2);
-          // Spread drones evenly when first spun up
-          const phaseAngle = slot.angle + (d * Math.PI * 2) / count;
-          slot.x = CORE_X + Math.cos(phaseAngle) * orbitR;
-          slot.y = CORE_Y + Math.sin(phaseAngle) * (orbitR * 0.65);
+          this.updateEscortDroneSlot(
+            this.drones[totalDroneSlotOffset + d],
+            d,
+            count,
+            orbitR,
+            speed,
+            scanR,
+            simDt
+          );
         }
 
         atk.cooldownTimer -= simDt;
@@ -1716,6 +1796,7 @@ export class SignalBreacherEngine {
           const scanR = atk.radius * this.currentOperator.droneAndMineRadiusMult;
           for (let d = 0; d < count && totalDroneSlotOffset + d < MAX_DRONES; d++) {
             const slot = this.drones[totalDroneSlotOffset + d];
+            this.interceptEnemyBoltsInCircle(slot.x, slot.y, scanR);
             for (let i = 0; i < MAX_NODES; i++) {
               const node = this.nodes[i];
               if (!node.active || node.dissolving) continue;
@@ -1758,7 +1839,7 @@ export class SignalBreacherEngine {
         const effR =
           atk.radius * this.currentOperator.scannerRadiusMult * this.research.scannerRadiusMult;
         const dmg = atk.damage * this.currentOperator.scannerDamageMult;
-        let hitAny = false;
+        let hitAny = this.interceptEnemyBoltsInCircle(this.cursorX, this.cursorY, effR) > 0;
         for (let i = 0; i < MAX_NODES; i++) {
           const node = this.nodes[i];
           if (!node.active || node.dissolving) continue;
@@ -1829,6 +1910,7 @@ export class SignalBreacherEngine {
         const effR = atk.radius;
         const [r, g, b] = hexToRgbTuple(atk.colorHex);
         this.spawnShockwave(this.cursorX, this.cursorY, 12, effR, 3.6, 0.26, r, g, b);
+        this.interceptEnemyBoltsInCircle(this.cursorX, this.cursorY, effR);
         const isSingularity = atk.fusionRecipeId === 'evo_singularity_virus';
         for (let i = 0; i < MAX_NODES; i++) {
           const node = this.nodes[i];
@@ -1917,6 +1999,8 @@ export class SignalBreacherEngine {
         }
       } else if (atk.delivery === 'aura') {
         const effR = atk.radius;
+        this.interceptEnemyBoltsInCircle(this.cursorX, this.cursorY, effR);
+        if (hasOrbit) this.interceptEnemyBoltsInCircle(CORE_X, CORE_Y, effR);
         for (let i = 0; i < MAX_NODES; i++) {
           const node = this.nodes[i];
           if (!node.active || node.dissolving) continue;
@@ -1976,6 +2060,14 @@ export class SignalBreacherEngine {
           }
         }
 
+        if (this.interceptEnemyBoltsInCircle(p.x, p.y, p.radius + 6) > 0) {
+          if (p.pierceLeft > 0) p.pierceLeft--;
+          else {
+            p.active = false;
+            continue;
+          }
+        }
+
         for (let nIdx = 0; nIdx < MAX_NODES; nIdx++) {
           const node = this.nodes[nIdx];
           if (!node.active || node.dissolving) continue;
@@ -2009,6 +2101,7 @@ export class SignalBreacherEngine {
         }
         if (triggered) {
           this.spawnShockwave(p.x, p.y, 10, p.radius, 3.5, 0.25, p.r, p.g, p.b);
+          this.interceptEnemyBoltsInCircle(p.x, p.y, p.radius);
           for (let nIdx = 0; nIdx < MAX_NODES; nIdx++) {
             const node = this.nodes[nIdx];
             if (!node.active || node.dissolving) continue;
@@ -2021,6 +2114,21 @@ export class SignalBreacherEngine {
             }
           }
           p.active = false;
+        }
+      } else if (p.ptype === 3) {
+        // Interceptable Enemy Void Plasma Bolt
+        p.x += p.vx * simDt;
+        p.y += p.vy * simDt;
+        p.rotation = Math.atan2(p.vy, p.vx);
+
+        if (p.x < 8 || p.x > ARENA_WIDTH - 8 || p.y < 8 || p.y > ARENA_HEIGHT - 8) {
+          p.active = false;
+          continue;
+        }
+        if (Math.hypot(p.x - CORE_X, p.y - CORE_Y) <= CORE_RADIUS + p.radius * 0.7) {
+          p.active = false;
+          this.applyCoreDamage(p.damage, 'Void Plasma Bolt struck AEGIS-9 Core', false);
+          if (this.phase !== RunPhase.ActiveRun) return;
         }
       }
     }
@@ -2428,10 +2536,17 @@ export class SignalBreacherEngine {
         damageDealt: Math.round(a.totalDamageDealt),
       })),
       newlyDiscovered: [...this.newlyDiscoveredThisRun],
+      debriefComms: pickRunDebriefComms({
+        operatorId: this.currentOperator.id,
+        outcome,
+        stageReached: ENCOUNTER_STAGES[this.stageIndex].stage,
+        locale: this.locale,
+      }),
     };
 
     this.pendingChoice = null;
     this.pendingReplacementOffer = null;
+    this.pendingStoryBeat = null;
     this.phase = RunPhase.RunSummary;
   }
 
@@ -2439,33 +2554,7 @@ export class SignalBreacherEngine {
 
   step(rawDt: number): void {
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
-    this.shakeTime += dt;
-
-    // Real-dt visual recovery
-    this.cameraTrauma = Math.max(0, this.cameraTrauma - 2.4 * dt);
     if (this.coreFlashTimer > 0) this.coreFlashTimer = Math.max(0, this.coreFlashTimer - dt);
-
-    for (let i = 0; i < MAX_SHOCKWAVES; i++) {
-      const sw = this.shockwaves[i];
-      if (!sw.active) continue;
-      sw.age += dt;
-      if (sw.age >= sw.duration) sw.active = false;
-    }
-
-    for (let i = 0; i < MAX_ARCS; i++) {
-      const arc = this.arcs[i];
-      if (!arc.active) continue;
-      arc.age += dt;
-      if (arc.age >= arc.duration) arc.active = false;
-    }
-
-    for (let i = 0; i < MAX_FLOATING_TEXTS; i++) {
-      const ft = this.floatingTexts[i];
-      if (!ft.active) continue;
-      ft.age += dt;
-      ft.y += ft.vy * dt;
-      if (ft.age >= ft.duration) ft.active = false;
-    }
 
     for (let i = 0; i < MAX_NODES; i++) {
       const node = this.nodes[i];
@@ -2481,23 +2570,19 @@ export class SignalBreacherEngine {
       }
     }
 
-    // Freeze simulation cleanly when paused in choice/replacement prompt or hit-stop
-    if (this.pendingChoice !== null || this.pendingReplacementOffer !== null) {
-      return;
-    }
-
-    let simDt = dt;
-    if (this.hitStopTimer > 0) {
-      this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
-      simDt = 0;
-    }
+    const freezePaused =
+      this.pendingChoice !== null ||
+      this.pendingReplacementOffer !== null ||
+      this.pendingStoryBeat !== null;
+    const simDt = this.effects.step(dt, freezePaused);
+    if (simDt <= 0) return;
 
     if (this.phase === RunPhase.Title) {
       this.stepAmbientTitleKinematics(simDt);
       return;
     }
 
-    if (this.phase !== RunPhase.ActiveRun || simDt <= 0) return;
+    if (this.phase !== RunPhase.ActiveRun) return;
 
     this.overclockCooldownRemaining = Math.max(0, this.overclockCooldownRemaining - simDt);
     if (this.coreShieldTimer > 0) this.coreShieldTimer = Math.max(0, this.coreShieldTimer - simDt);
@@ -2541,16 +2626,33 @@ export class SignalBreacherEngine {
         }
 
         if (nextStage.eliteArchetype) {
-          this.spawnPerimeterEnemy(nextStage.eliteArchetype);
+          this.spawnEliteWithEscort(nextStage.eliteArchetype);
           this.pushAudioEvent({ type: 'elite_spawn' });
         }
         if (nextStage.isBossStage) {
           this.spawnBossNullifier();
         }
+        if (this.storyBeatsEnabled) {
+          this.pendingStoryBeat = buildSectorStoryBeat(
+            nextStage.stage,
+            this.currentOperator.id,
+            this.locale
+          );
+          this.pushAudioEvent({ type: 'comms_blip' });
+        }
       }
     }
 
-    // Stage wave spawning
+    // Staggered squadron wave arrivals & spaced squadron director
+    stepPendingSquadSpawns(
+      this.pendingSpawns,
+      simDt,
+      () => this.countLivingNodes() < currentStage.maxConcurrent + 4,
+      (item) => {
+        this.spawnSquadronMember(item);
+      }
+    );
+
     const spawnInterval = this.overdriveEnabled
       ? currentStage.spawnIntervalSec * 0.85
       : currentStage.spawnIntervalSec;
@@ -2558,8 +2660,7 @@ export class SignalBreacherEngine {
     while (this.spawnTimer >= spawnInterval) {
       this.spawnTimer -= spawnInterval;
       if (this.countLivingNodes() < currentStage.maxConcurrent) {
-        const arch = this.pickStageArchetype(currentStage);
-        this.spawnPerimeterEnemy(arch);
+        this.spawnSquadronWave(currentStage.stage);
       }
     }
 
@@ -2627,7 +2728,9 @@ export class SignalBreacherEngine {
 
       node.ageSec += simDt;
       node.phase += simDt;
-      node.rotation += node.rotSpeed * simDt;
+      if (node.isBoss) {
+        node.rotation += node.rotSpeed * simDt;
+      }
 
       // Update status timers & DoTs
       if (node.shockTimer > 0) node.shockTimer = Math.max(0, node.shockTimer - simDt);
@@ -2659,79 +2762,72 @@ export class SignalBreacherEngine {
       const slowMult =
         node.freezeTimer > 0 ? (node.isElite || node.isBoss ? 0.72 : 0.45) : 1.0;
 
-      const toCoreX = CORE_X - node.x;
-      const toCoreY = CORE_Y - node.y;
-      const distToCore = Math.hypot(toCoreX, toCoreY) || 1;
       const bp = BreachStatDomain.getNodeBlueprint(node.archetype);
       const baseSpd = bp.moveSpeed * (this.overdriveEnabled ? 1.15 : 1) * slowMult;
 
-      if (node.archetype === 'square' || node.archetype === 'hex' || node.isElite) {
-        // Advance toward Breach Core with gentle tactical weave
-        const nx = toCoreX / distToCore;
-        const ny = toCoreY / distToCore;
-        const weave = node.archetype === 'square' ? Math.sin(node.phase * 2.2) * 14 : 0;
-        node.vx = nx * baseSpd - ny * weave;
-        node.vy = ny * baseSpd + nx * weave;
-        if (vortexActive && !node.isElite) {
-          node.vx += nx * 10;
-          node.vy += ny * 10;
-        }
-        node.x += node.vx * simDt;
-        node.y += node.vy * simDt;
+      if (node.isBoss) {
+        this.stepBossBehavior(i, node, simDt, slowMult);
+        if (this.phase !== RunPhase.ActiveRun) return;
+        continue;
+      }
 
-        if (distToCore <= CORE_RADIUS + node.radius * 0.72) {
-          const isSwarm = node.archetype === 'square';
-          const label = node.isElite
-            ? `${bp.label} breached the Core`
-            : `${bp.label} collided with the Core`;
-          node.active = false;
-          this.applyCoreDamage(node.coreDamage, label, isSwarm);
-          if (this.phase !== RunPhase.ActiveRun) return;
-          continue;
-        }
-      } else if (node.archetype === 'gold') {
-        // Flee cursor & siphon arena shards; warp out after 15s
-        const dxC = node.x - this.cursorX;
-        const dyC = node.y - this.cursorY;
-        const distCursor = Math.hypot(dxC, dyC);
-        if (distCursor < 135 && distCursor > 1e-4) {
-          node.vx += (dxC / distCursor) * 190 * simDt;
-          node.vy += (dyC / distCursor) * 190 * simDt;
-        }
-        const spd = Math.hypot(node.vx, node.vy);
-        const cap = 92 * slowMult;
-        if (spd > cap && spd > 0) {
-          node.vx = (node.vx / spd) * cap;
-          node.vy = (node.vy / spd) * cap;
-        }
-        node.x += node.vx * simDt;
-        node.y += node.vy * simDt;
+      const outcome = stepPatternNodeMovement(
+        node,
+        simDt,
+        baseSpd,
+        slowMult,
+        vortexActive,
+        this.cursorX,
+        this.cursorY
+      );
 
-        if (node.x < 32 || node.x > ARENA_WIDTH - 32) node.vx = -node.vx;
-        if (node.y < 32 || node.y > ARENA_HEIGHT - 32) node.vy = -node.vy;
-        node.x = Math.max(32, Math.min(ARENA_WIDTH - 32, node.x));
-        node.y = Math.max(32, Math.min(ARENA_HEIGHT - 32, node.y));
+      if (outcome.hitCore) {
+        const isSwarm = node.archetype === 'square';
+        const label = node.isElite
+          ? `${bp.label} breached the Core`
+          : `${bp.label} collided with the Core`;
+        node.active = false;
+        this.applyCoreDamage(node.coreDamage, label, isSwarm);
+        if (this.phase !== RunPhase.ActiveRun) return;
+        continue;
+      }
 
+      if (outcome.fireBoltCount > 0) {
+        this.spawnVoidBolts(
+          node.x,
+          node.y,
+          outcome.fireBoltCount,
+          outcome.fireSpread,
+          node.isElite ? 94 : 88,
+          4
+        );
+      }
+
+      if (node.archetype === 'gold') {
         const siphoned = this.shardPool.siphonNearestShard(node.x, node.y, 28);
         if (siphoned > 0) {
           node.baseShards += siphoned;
           node.hp = Math.min(node.maxHp, node.hp + 4);
           this.spawnFloatingText(node.x, node.y - 12, 'SIPHONED!', '#F59E0B');
         }
-        if (node.ageSec >= 15) {
+        if (node.ageSec >= 16) {
           node.active = false;
           continue;
         }
       } else if (node.archetype === 'corruptor') {
-        // Orbit Core at ~195px and channel Corruption Tether
-        const targetR = 195;
-        const radialErr = distToCore - targetR;
-        const nx = toCoreX / distToCore;
-        const ny = toCoreY / distToCore;
-        node.vx = -ny * baseSpd * 0.9 + nx * radialErr * 0.7;
-        node.vy = nx * baseSpd * 0.9 + ny * radialErr * 0.7;
-        node.x = Math.max(32, Math.min(ARENA_WIDTH - 32, node.x + node.vx * simDt));
-        node.y = Math.max(32, Math.min(ARENA_HEIGHT - 32, node.y + node.vy * simDt));
+        // Orbit Core at ~255px and channel Corruption Tether
+        if (node.flightPhase === 'direct') {
+          const toCoreX = CORE_X - node.x;
+          const toCoreY = CORE_Y - node.y;
+          const distToCore = Math.hypot(toCoreX, toCoreY) || 1;
+          const radialErr = distToCore - 255;
+          const nx = toCoreX / distToCore;
+          const ny = toCoreY / distToCore;
+          node.vx = -ny * baseSpd * 0.9 + nx * radialErr * 0.7;
+          node.vy = nx * baseSpd * 0.9 + ny * radialErr * 0.7;
+          node.x = Math.max(32, Math.min(ARENA_WIDTH - 32, node.x + node.vx * simDt));
+          node.y = Math.max(32, Math.min(ARENA_HEIGHT - 32, node.y + node.vy * simDt));
+        }
 
         // Tether channel toward Core (3.2s base)
         const chargeRate =
@@ -2757,9 +2853,6 @@ export class SignalBreacherEngine {
         } else {
           node.corruptorContactSec = Math.max(0, node.corruptorContactSec - simDt * 2);
         }
-      } else if (node.isBoss) {
-        this.stepBossBehavior(i, node, simDt, slowMult);
-        if (this.phase !== RunPhase.ActiveRun) return;
       }
     }
   }
@@ -2786,11 +2879,18 @@ export class SignalBreacherEngine {
     }
 
     // Orbit around Core
-    const orbitR = boss.bossPhase === 3 ? 160 : 192;
-    const orbitSpd = (boss.bossPhase === 3 ? 0.92 : 0.56) * slowMult;
+    const orbitR = boss.bossPhase === 3 ? 205 : 250;
+    const orbitSpd = (boss.bossPhase === 3 ? 0.86 : 0.54) * slowMult;
     const ang = Math.atan2(boss.y - CORE_Y, boss.x - CORE_X) + orbitSpd * simDt;
     boss.x = CORE_X + Math.cos(ang) * orbitR;
     boss.y = CORE_Y + Math.sin(ang) * (orbitR * 0.72);
+
+    // Radial Void Plasma Bolt salvo
+    boss.boltCooldown -= simDt * slowMult;
+    if (boss.boltCooldown <= 0) {
+      boss.boltCooldown = boss.bossPhase === 3 ? 3.2 : 3.8;
+      this.spawnVoidBolts(boss.x, boss.y, boss.bossPhase + 2, 0.22, 102, 5);
+    }
 
     // Shield vs Exposed cycle in Phase 2/3
     if (boss.bossExposedTimer > 0) {
@@ -2827,11 +2927,11 @@ export class SignalBreacherEngine {
         this.applyCoreDamage(2, 'Nullifier Sovereign Overdrive Enrage', false);
       }
     } else {
-      // Periodic swarm summon
+      // Periodic Galaga escort wing summon
       boss.bossSpawnTimer -= simDt;
       if (boss.bossSpawnTimer <= 0) {
-        boss.bossSpawnTimer = boss.bossPhase === 3 ? 5.0 : 7.0;
-        this.spawnPerimeterEnemy('square');
+        boss.bossSpawnTimer = boss.bossPhase === 3 ? 6.5 : 8.5;
+        this.spawnSquadronWave(6);
       }
     }
 
@@ -2918,7 +3018,7 @@ export class SignalBreacherEngine {
     if (this.phase === RunPhase.ActiveRun && nCount < MAX_NODES) {
       this.nodeSoA.x[nCount] = CORE_X;
       this.nodeSoA.y[nCount] = CORE_Y;
-      this.nodeSoA.rotation[nCount] = this.shakeTime * 0.6;
+      this.nodeSoA.rotation[nCount] = this.effects.getShakeTime() * 0.6;
       this.nodeSoA.radius[nCount] = CORE_RADIUS;
       this.nodeSoA.kind[nCount] = 5;
       this.nodeSoA.alpha[nCount] = 1;
@@ -2945,6 +3045,12 @@ export class SignalBreacherEngine {
 
     this.nodeSoA.count = nCount;
     this.tetherSoA.count = tetherCount;
+    fillTelegraphAndTrailSoA(
+      this.nodes,
+      this.diveTelegraphSoA,
+      this.flightTrailSoA,
+      archetypeRgb
+    );
 
     this.shardPool.fillSoA(this.shardSoA);
 
@@ -2964,47 +3070,9 @@ export class SignalBreacherEngine {
       pCount++;
     }
     this.projectileSoA.count = pCount;
+    this.effects.fillRenderViews();
 
-    // Shockwaves
-    let swCount = 0;
-    for (let i = 0; i < MAX_SHOCKWAVES; i++) {
-      const sw = this.shockwaves[i];
-      if (!sw.active) continue;
-      const t = Math.min(1, sw.age / sw.duration);
-      const easeOut = 1 - Math.pow(1 - t, 3);
-      this.shockwaveSoA.x[swCount] = sw.x;
-      this.shockwaveSoA.y[swCount] = sw.y;
-      this.shockwaveSoA.radius[swCount] = sw.startRadius + (sw.endRadius - sw.startRadius) * easeOut;
-      this.shockwaveSoA.thickness[swCount] = sw.thickness * (1 - t * 0.45);
-      this.shockwaveSoA.r[swCount] = sw.r;
-      this.shockwaveSoA.g[swCount] = sw.g;
-      this.shockwaveSoA.b[swCount] = sw.b;
-      this.shockwaveSoA.alpha[swCount] = 1 - t;
-      swCount++;
-    }
-    this.shockwaveSoA.count = swCount;
-
-    // Arcs
-    let arcCount = 0;
-    for (let i = 0; i < MAX_ARCS; i++) {
-      const arc = this.arcs[i];
-      if (!arc.active) continue;
-      const t = Math.min(1, arc.age / arc.duration);
-      this.arcSoA.x1[arcCount] = arc.x1;
-      this.arcSoA.y1[arcCount] = arc.y1;
-      this.arcSoA.x2[arcCount] = arc.x2;
-      this.arcSoA.y2[arcCount] = arc.y2;
-      this.arcSoA.jitterX[arcCount] = arc.jitterX;
-      this.arcSoA.jitterY[arcCount] = arc.jitterY;
-      this.arcSoA.r[arcCount] = arc.r;
-      this.arcSoA.g[arcCount] = arc.g;
-      this.arcSoA.b[arcCount] = arc.b;
-      this.arcSoA.alpha[arcCount] = 1 - t;
-      arcCount++;
-    }
-    this.arcSoA.count = arcCount;
-
-    // Drones SoA positions
+    // Drones SoA positions & facing angles
     if (this.phase === RunPhase.ActiveRun) {
       let dWrite = 0;
       for (const atk of this.activeAttacks) {
@@ -3015,7 +3083,7 @@ export class SignalBreacherEngine {
           this.droneSoA.x[dWrite] = slot.x;
           this.droneSoA.y[dWrite] = slot.y;
           this.droneSoA.radius[dWrite] = atk.radius * this.currentOperator.droneAndMineRadiusMult;
-          this.droneSoA.angle[dWrite] = slot.angle;
+          this.droneSoA.angle[dWrite] = slot.facing;
           dWrite++;
         }
       }
@@ -3024,27 +3092,10 @@ export class SignalBreacherEngine {
       this.droneSoA.count = 0;
     }
 
-    // Floating Texts
-    let ftCount = 0;
-    for (let i = 0; i < MAX_FLOATING_TEXTS; i++) {
-      const ft = this.floatingTexts[i];
-      if (!ft.active) continue;
-      const t = Math.min(1, ft.age / ft.duration);
-      this.floatingTextSoA.x[ftCount] = ft.x;
-      this.floatingTextSoA.y[ftCount] = ft.y;
-      this.floatingTextSoA.alpha[ftCount] = 1 - t * t;
-      this.floatingTextSoA.text[ftCount] = ft.text;
-      this.floatingTextSoA.color[ftCount] = ft.color;
-      ftCount++;
-    }
-    this.floatingTextSoA.count = ftCount;
-
-    const shakeStrength = this.reducedMotion
-      ? 0
-      : this.cameraTrauma * this.cameraTrauma * 12 * (this.screenShakePct / 100);
+    const shake = this.effects.getShakeOffset();
     this.renderFrame.phase = this.phase;
-    this.renderFrame.shakeX = Math.sin(this.shakeTime * 57.3) * shakeStrength;
-    this.renderFrame.shakeY = Math.cos(this.shakeTime * 71.1) * shakeStrength;
+    this.renderFrame.shakeX = shake.x;
+    this.renderFrame.shakeY = shake.y;
     this.renderFrame.cursorX = this.cursorX;
     this.renderFrame.cursorY = this.cursorY;
     this.renderFrame.scannerRadius = this.getEffectiveScannerRadius();
@@ -3146,6 +3197,26 @@ export class SignalBreacherEngine {
         : null,
       pendingReplacementOffer: this.pendingReplacementOffer
         ? { ...this.pendingReplacementOffer }
+        : null,
+      pendingStoryBeat: this.pendingStoryBeat
+        ? {
+            ...this.pendingStoryBeat,
+            lines: [...this.pendingStoryBeat.lines],
+          }
+        : null,
+      levelUpComms: this.pendingChoice
+        ? pickLevelUpComms({
+            operatorId: this.currentOperator.id,
+            levelReached: this.pendingChoice.levelReached,
+            stageNumber: stage.stage,
+            coreHpRatio: this.coreIntegrity / Math.max(1, this.maxCoreIntegrity),
+            bossActive,
+            fusionReady:
+              this.activeAttacks.filter(
+                (a) => !a.isFused && a.level >= this.currentOperator.minFusionLevel
+              ).length >= 2,
+            locale: this.locale,
+          })
         : null,
       lastRunSummary: this.lastRunSummary,
       bestNodesCleared: this.bestNodesCleared,
