@@ -17,6 +17,8 @@ import {
   operatorIdToAssetSlot,
   resolveSlotUrl,
 } from './assetPackRegistry';
+import { LayeredWeaponComposer } from './layeredWeaponComposer';
+import { buildFallbackWeaponRecipe, computeVisualRecipeKey } from './weaponLayerRegistry';
 
 test('ASSET_SLOT_DEFINITIONS covers every enemy, operator, attack, decoration, and curated evolution', () => {
   assert.equal(ASSET_SLOT_DEFINITIONS.length, 37);
@@ -87,4 +89,17 @@ test('AssetOverrideStore supports custom URLs, per-slot SDF disable, and manifes
 
   const bad = importAssetManifestJson('{"version": 99}');
   assert.equal(bad.ok, false);
+});
+
+test('LayeredWeaponComposer generates & caches deterministic layered weapon SVG URLs', () => {
+  const composer = new LayeredWeaponComposer();
+  const recipeA = buildFallbackWeaponRecipe('turret_volley', '#F59E0B', ['mod_rapid', 'mod_homing'], 2);
+  const recipeB = buildFallbackWeaponRecipe('turret_volley', '#F59E0B', ['mod_homing', 'mod_rapid'], 2);
+
+  assert.equal(computeVisualRecipeKey(recipeA), computeVisualRecipeKey(recipeB));
+
+  const url1 = composer.getRecipeIconUrl(recipeA, ['#67E8F9', '#FB923C']);
+  const url2 = composer.getRecipeIconUrl(recipeB, ['#67E8F9', '#FB923C']);
+  assert.equal(url1, url2);
+  assert.ok(url1.startsWith('data:image/svg+xml;utf8,'));
 });

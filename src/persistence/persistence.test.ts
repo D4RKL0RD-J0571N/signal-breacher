@@ -10,10 +10,18 @@ import {
   fitAspect16By9,
   loadSaveProfile,
   migrateLegacyV1Profile,
+  resolveTargetRenderDpr,
   sanitizeSettings,
   type LegacyV1SaveProfile,
   type MinimalStorage,
 } from './settingsStore';
+import {
+  createDefaultRunConfig,
+  loadRunCustomizationConfig,
+  persistRunCustomizationConfig,
+  resolveCustomSeedNumber,
+  sanitizeRunConfig,
+} from './runConfigStore';
 import {
   ACHIEVEMENTS,
   evaluateAchievements,
@@ -54,6 +62,46 @@ test('fitAspect16By9 locks stage strictly to 16:9 within any container', () => {
   assert.equal(createDefaultSettings().touchControls, 'auto');
   assert.equal(sanitizeSettings({ touchControls: 'always' }).touchControls, 'always');
   assert.equal(sanitizeSettings({ touchControls: 'bad' as never }).touchControls, 'auto');
+  assert.equal(createDefaultSettings().renderQuality, 'auto');
+  assert.equal(sanitizeSettings({ renderQuality: 'performance' }).renderQuality, 'performance');
+  assert.equal(sanitizeSettings({ renderQuality: 'invalid' as never }).renderQuality, 'auto');
+
+  assert.equal(resolveTargetRenderDpr('performance', false, true, 2), 0.85);
+  assert.equal(resolveTargetRenderDpr('auto', false, true, 3), 1.0);
+  assert.equal(resolveTargetRenderDpr('auto', true, false, 2), 1.0);
+  assert.equal(resolveTargetRenderDpr('crisp', false, true, 2), 2.0);
+});
+
+test('RunCustomizationConfig sanitizes, persists, and resolves deterministic custom seeds', () => {
+  const std = createDefaultRunConfig('standard');
+  assert.equal(std.mode, 'standard');
+  assert.equal(std.minFusionLevel, 1);
+
+  const clamped = sanitizeRunConfig({
+    mode: 'free_roam',
+    maxActiveSlots: 999,
+    maxEffectsPerWeapon: 120,
+    enemySpawnMult: 9,
+    xpGainMult: 0.1,
+    allowFusedReFusion: true,
+    seedOverride: ' CHAOS-99 ',
+  });
+  assert.equal(clamped.maxActiveSlots, 99);
+  assert.equal(clamped.maxEffectsPerWeapon, 99);
+  assert.equal(clamped.enemySpawnMult, 3.0);
+  assert.equal(clamped.xpGainMult, 0.5);
+  assert.equal(clamped.allowFusedReFusion, true);
+
+  const storage = createMemoryStorage();
+  persistRunCustomizationConfig(clamped, storage);
+  const reloaded = loadRunCustomizationConfig(storage);
+  assert.deepEqual(reloaded, clamped);
+
+  const s1 = resolveCustomSeedNumber(reloaded.seedOverride);
+  const s2 = resolveCustomSeedNumber('CHAOS-99');
+  assert.ok(typeof s1 === 'number' && s1 > 0);
+  assert.equal(s1, s2);
+  assert.equal(resolveCustomSeedNumber(''), undefined);
 });
 
 test('Legacy v1 profile migrates non-destructively to v2 with 100% shard refund', () => {

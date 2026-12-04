@@ -98,6 +98,31 @@ export class SynthAudio {
           this.playHeavySweep(155, 36, 0.2, 0.2 * gainScale);
         }
         break;
+      case 'turret_shot':
+        if (!this.tryPlayBankWithThrottle('turret_shot', 0.22 * gainScale, 80, 0.06)) {
+          this.playHeavySweep(420, 165, 0.045, 0.045 * gainScale);
+        }
+        break;
+      case 'beam_hum':
+        if (!this.tryPlayBankWithThrottle('beam_hum', 0.25 * gainScale, 110, 0.04)) {
+          this.playHeavySweep(310, 290, 0.1, 0.05 * gainScale);
+        }
+        break;
+      case 'mortar_blast':
+        if (!this.tryPlayBankWithThrottle('mortar_blast', 0.36 * gainScale, 90, 0.04)) {
+          this.playHeavySweep(135, 32, 0.2, 0.16 * gainScale);
+        }
+        break;
+      case 'paint_lock':
+        if (!this.tryPlayBankWithThrottle('paint_lock', 0.22 * gainScale, 140, 0.03)) {
+          this.playChimeSequence([1320], 0.025, 0.18 * gainScale);
+        }
+        break;
+      case 'chaos_overclock':
+        if (!this.tryPlayBankWithThrottle('chaos_overclock', 0.5 * gainScale, 75, 0.03)) {
+          this.playHeavySweep(260, 38, 0.24, 0.22 * gainScale);
+        }
+        break;
       case 'shatter':
         this.playShatter(evt.archetype, gainScale);
         break;

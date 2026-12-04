@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RunPhase } from '../domain/breachDomain';
-import { CORE_X } from '../renderer/rendererTypes';
+import { CORE_X, CORE_Y } from '../renderer/rendererTypes';
 import { ShardPoolAndAudioThrottle, type ShardStepResult } from './shardPool';
-import { SignalBreacherEngine } from './signalBreacherEngine';
+import { SignalBreacherEngine, type MoodTelemetry } from './signalBreacherEngine';
 
 test('ShardPoolAndAudioThrottle reuses 240 slots with zero growth and enforces 35ms audio gate', () => {
   const pool = new ShardPoolAndAudioThrottle();
@@ -197,4 +197,100 @@ test('Active run fusion consumes both source instances and records discovery in 
   assert.equal(engine.getActiveAttacks().length, countBefore - 1);
   assert.equal(engine.getActiveAttacks()[0].isFused, true);
   assert.ok(engine.getHudSnapshot().codex.fusions.length >= 1);
+});
+
+test('Autonomous Companion defends Core idle while Telemetry Paint boosts target focus & rewards', () => {
+  const engine = new SignalBreacherEngine(7711);
+  engine.startRun('op_overclocker'); // starts with bastion turret companion + pulse_scanner
+
+  // Park manual cursor far from the spawned node so only the autonomous turret attacks it
+  engine.setCursor(100, 100);
+  const idx = engine.spawnSpecificNode('hex', CORE_X + 180, CORE_Y - 120);
+  assert.ok(idx >= 0);
+  const initialHp = engine.getNodeStatusForTesting(idx)!.hp;
+
+  for (let i = 0; i < 45; i++) {
+    engine.step(0.05);
+  }
+  const frameAfterIdle = engine.getRenderFrame();
+  assert.ok(frameAfterIdle.turrets.count >= 1, 'Turret companion renders in SoA buffer');
+  assert.ok(
+    !engine.getNodeStatusForTesting(idx)?.active || engine.getNodeStatusForTesting(idx)!.hp < initialHp,
+    'Autonomous companion damages threats even without manual aiming'
+  );
+
+  // Now test Telemetry Paint stamp when cursor sweeps across a fresh enemy
+  const paintedIdx = engine.spawnSpecificNode('square', CORE_X - 210, CORE_Y);
+  engine.setCursor(CORE_X - 210, CORE_Y);
+  engine.step(0.05);
+  const framePainted = engine.getRenderFrame();
+  let sawPainted = false;
+  for (let i = 0; i < framePainted.nodes.count; i++) {
+    if (framePainted.nodes.painted[i] === 1) {
+      sawPainted = true;
+      break;
+    }
+  }
+  assert.equal(sawPainted, true, 'Sweeping cursor paints enemy nodes for focus fire');
+  assert.ok(paintedIdx >= 0);
+});
+
+test('Free Roam endless config enables unlimited effect stacks, chain re-fusion, zero-GC telemetry & capped pools', () => {
+  const engine = new SignalBreacherEngine(8808);
+  engine.setRunCustomizationConfig({
+    mode: 'free_roam',
+    maxActiveSlots: 99,
+    maxPassiveSlots: 8,
+    maxTurrets: 18,
+    maxEffectsPerWeapon: 99,
+    allowFusedReFusion: true,
+    enemySpawnMult: 2.5,
+    xpGainMult: 3.0,
+    minFusionLevel: 1,
+    seedOverride: 'BULLET-HELL',
+  });
+  engine.startRun('op_salvager');
+
+  const hud = engine.getHudSnapshot();
+  assert.equal(hud.gameMode, 'free_roam');
+  assert.equal(hud.maxActiveSlots, 99);
+  assert.equal(hud.maxEffectsPerWeapon, 99);
+  assert.equal(hud.allowFusedReFusion, true);
+
+  // Acquire 2 extra weapons and perform chain re-fusion (A+B -> fusedAB, then fusedAB + C)
+  for (let attempt = 0; attempt < 18 && engine.getActiveAttacks().length < 3; attempt++) {
+    engine.grantXpForTesting(250);
+    const pending = engine.getPendingChoice();
+    if (!pending) continue;
+    const offer = pending.offers.find((o) => o.kind === 'new_attack');
+    if (offer) {
+      engine.selectChoiceOffer(offer.offerId);
+    } else {
+      engine.salvageChoiceOffers();
+    }
+  }
+  assert.ok(engine.getActiveAttacks().length >= 3, 'Free Roam drafts allow accumulating >=3 weapons');
+
+  const [a, b, c] = engine.getActiveAttacks();
+  const f1 = engine.performFusion(a.instanceId, b.instanceId);
+  assert.equal(f1.ok, true);
+  const f2 = engine.performFusion(engine.getActiveAttacks()[0].instanceId, c.instanceId);
+  assert.equal(f2.ok, true, 'Free Roam allowFusedReFusion merges already-fused weapons');
+
+  // Stress simulation with chaos waves & verify hard SoA pool bounds + zero-alloc mood telemetry
+  for (let i = 0; i < 60; i++) {
+    engine.setCursor(CORE_X + Math.cos(i * 0.25) * 180, CORE_Y + Math.sin(i * 0.25) * 180);
+    engine.step(0.05);
+    if (engine.getPendingChoice()) engine.salvageChoiceOffers();
+  }
+  const mood: MoodTelemetry = { phase: RunPhase.Title, bossActive: true, coreRatio: 0, lastOutcome: 'DEFEAT' };
+  engine.peekMoodTelemetry(mood);
+  assert.equal(mood.phase, RunPhase.ActiveRun);
+
+  const rf = engine.getRenderFrame();
+  assert.ok(rf.nodes.count <= 128);
+  assert.ok(rf.projectiles.count <= 384);
+  assert.ok(rf.particles.count + rf.shockwaves.count + rf.arcs.count <= 1024);
+  assert.ok(rf.turrets.count <= 24);
+  assert.ok(rf.beams.count <= 32);
 });

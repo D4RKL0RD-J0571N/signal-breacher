@@ -11,7 +11,7 @@
 [![React 19](https://img.shields.io/badge/React-19-22D3EE?style=for-the-badge&logo=react&logoColor=white)](https://react.dev/)
 [![TypeScript 5.7](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Android](https://img.shields.io/badge/Android-Capacitor_APK-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#android-build--sideload)
-[![Tests](https://img.shields.io/badge/Tests-27%2F27_Pass-10B981?style=for-the-badge&logo=node.js&logoColor=white)](#verification--quality)
+[![Tests](https://img.shields.io/badge/Tests-32%2F32_Pass-10B981?style=for-the-badge&logo=node.js&logoColor=white)](#verification--quality)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
 
 </div>
@@ -20,9 +20,9 @@
 
 ## Overview
 
-**Signal Breacher** is a standalone 2D cyber-arcade roguelite for **Web (Desktop & Mobile)** and **Android** targeting up to **144 FPS**. Command **Relay Station AEGIS-9** across six orbital threat sectors against *Galaga*-style swarm formations, interceptable **Void Plasma Bolts**, and the 3-phase **Nullifier Sovereign**—assembling constrained **4 Active / 2 Passive** builds via weapon drafts and irreversible mid-run **Fusions**.
+**Signal Breacher** is a standalone 2D cyber-arcade bullet-hell roguelite for **Web (Desktop & Mobile)** and **Android** targeting **60+ FPS mobile** and **144 FPS desktop**. Command **Relay Station AEGIS-9** across Standard Sector 1–6 campaigns or **Endless Free Roam (Sectors 07+)** against swarming formations, interceptable **Void Plasma Bolts**, and the 3-phase **Nullifier Sovereign**. Every Operator fields an upgradable **Autonomous Citadel System** alongside manual **Drag-to-Aim Telemetry Paint** (`+35%` Shards / `+25%` XP / Turret Focus Priority), procedural **[Chassis × Delivery × Payload × Mutation]** weapon blueprints, and **Lv 1+ Multi-Effect Fusions**.
 
-It pairs a hot-swappable **37-slot NanoBanana Sprite Pack** (managed inside a live 4-tab **In-Game Studio**) with a **3-draw-call WebGL2 Instanced GLSL ES 3.00 SDF Renderer**, **Canvas 2D fallback**, **10-track Music Flow OST + 20 sliced SFX/stingers**, **4 languages (`EN/ES/FR/DE`)**, and **FNV-1a checksummed Cloud Save v2**.
+It pairs cached **Layered Weapon Icons** (`LayeredWeaponComposer`) and a hot-swappable **NanoBanana Sprite Pack** (managed inside a live 4-tab **In-Game Studio**) with a **3-draw-call WebGL2 Instanced GLSL ES 3.00 SDF Renderer** (capped mobile DPR + `StaticBackdropCache` + mip-bucket chroma-keying), **Canvas 2D fallback**, **10-track Music Flow OST + synthesized Web Audio SFX**, **4 languages (`EN/ES/FR/DE`)**, and **FNV-1a checksummed Cloud Save v2**.
 
 ---
 
@@ -30,12 +30,12 @@ It pairs a hot-swappable **37-slot NanoBanana Sprite Pack** (managed inside a li
 
 | Subsystem | Highlights |
 | :--- | :--- |
-| **Core Defense & Swarm AI** | `1280 × 720` tactical arena, 6 sector Story Beats, *Galaga* Bezier entry/dive paths, Core-facing Escort Drones, Stage 3 Extraction, and 3-phase Nullifier Sovereign boss. |
-| **Modular Arsenal & Fusions** | **8 base weapons**, **6 passive modifiers**, 4 elemental payloads (`Shock`, `Freeze`, `Fire`, `Corruption`), and **5 Curated Evolutions + Generic Hybrids**. |
-| **Dual Renderer & 4 Themes** | Instant `SPR ↔ SDF` hot-swap (`37` sprites vs GLSL ES 3.00 SDF shaders), layered orbital props, and 4 CV-calibrated color themes (`Command Carbon`, `Orbital Aerospace`, `Red Alert Reactor`, `Phosphor Terminal`). |
-| **Android Touch & Native Shell** | Drag-to-Aim + `0.28s` Hold-to-Overclock continuous charging (`+28%` shard magnet pull), 2-thumb reactor pad, `sensorLandscape` fullscreen, haptics, and uncrowded compact mobile HUD. |
-| **Operators, Lattice & Studio** | **4 asymmetric Operators** (`VEX`, `KARA`, `ZERO`, `BASTION`), **20-node Research Lattice**, **Discovery Codex**, and live 4-tab Studio (`Mod Pack v2` JSON export/import). |
-| **Zero-GC Engine & Audio** | Seeded LCG PRNG, **240-slot Shard** & **256-slot FX** pools, 10-track OST + Credits Jukebox, procedural Web Audio synth fallback, and `27/27` `node:test` specs. |
+| **Auto-Systems & Drag Synergy** | Unique upgradable Operator companions (`Bastion Turret`, `Volt Pylon`, `Harvester Seeker`, `Orbital Sentry`) defend hands-free until Level-Up; active manual aiming stamps **Telemetry Paint** (`+35%` Shards, `+25%` XP, priority lock). |
+| **Procedural Arsenal & Lv 1+ Fusions** | Data-driven **[Chassis × Delivery × Payload × Mutation]** blueprints (`Turret Volley`, `Beam Sweep`, `Orbital Saw`, `Mortar Strike`, `Void Leech` heal), **Lv 1+ Fusions**, additive multi-effect stacking, and chainable hybrids. |
+| **Free Roam Endless Mode** | Mode switcher & **Customizations Tab** (`2..99` active slots, `3..99` effects/weapon, up to `24` turrets, spawn/XP multipliers, Lv 1/2 fusion gate, re-fusion toggle, custom seeds, endless Sectors `07+`). |
+| **60+ FPS Android & Dual Renderer** | `StaticBackdropCache`, mip-bucket sprite keyer (`64/128/256px`), user-selectable `Render Resolution` (`Auto` / `Perf` / `Crisp`), 0-GC telemetry, drag-to-aim & `0.28s` Hold-to-Overclock pad. |
+| **Operators, Lattice & Studio** | **4 asymmetric Operators** (`VEX`, `KARA`, `ZERO`, `BASTION`), **20-node Research Lattice**, **Discovery Codex**, live 4-tab Studio (`Mod Pack v2`), and [Google Flow Asset Prompts](docs/assets/GOOGLE_FLOW_PROMPTS.md). |
+| **Zero-GC Engine & Audio** | Seeded LCG PRNG, **128-node / 384-proj / 1024-FX / 240-shard** pools, 10-track OST + 3 synth styles, and `32/32` deterministic `node:test` specs. |
 
 ---
 
@@ -132,19 +132,19 @@ npm run package:android                # Outputs release/Signal-Breacher-v<ver>-
 | :--- | :--- |
 | `npm run dev` | Start Vite dev server on `5173`. |
 | `npm run lint` | Run strict TypeScript typecheck (`tsc --noEmit`). |
-| `npm test` | Execute all `27/27` deterministic `node:test` specs (`tsx --test`). |
+| `npm test` | Execute all `32/32` deterministic `node:test` specs (`tsx --test`). |
 | `npm run build` | Typecheck and build production bundle into `dist/`. |
 | `npm run android:sync` | Build `dist/` and sync web assets/plugins to `android/`. |
 | `npm run package:all` | Package `Web.zip`, `Portable.zip`, `Itchio.zip`, compiled `Android*.apk`, and `SHA256SUMS.txt`. |
 
 <details>
-<summary><strong>Test Suites (27/27)</strong></summary>
+<summary><strong>Test Suites (32/32)</strong></summary>
 
-- [`src/domain/breachDomain.test.ts`](src/domain/breachDomain.test.ts) — 20-node DAG integrity, `1.45^L` cost scaling, XP & fusion validation
+- [`src/domain/breachDomain.test.ts`](src/domain/breachDomain.test.ts) — 20-node DAG integrity, `1.45^L` cost scaling, procedural `[Chassis × Delivery × Payload × Mutation]` rolls & Lv 1/Lv 2+/chain fusion rules
 - [`src/domain/storyAndSwarm.test.ts`](src/domain/storyAndSwarm.test.ts) — Sector 1–6 Story Beats, *Galaga* wave transitions, Void Bolt interception
-- [`src/engine/signalBreacherEngine.test.ts`](src/engine/signalBreacherEngine.test.ts) — 240-slot 0-GC pool reuse, seeded LCG determinism, combat & boss outcomes
-- [`src/persistence/persistence.test.ts`](src/persistence/persistence.test.ts) — Strict `16:9` framing, `v1 -> v2` shard refund, FNV-1a Cloud Save, 8 achievements, touch settings
-- [`src/assets/assetPackRegistry.test.ts`](src/assets/assetPackRegistry.test.ts) — Complete 37-slot coverage & JSON manifest round-trip
+- [`src/engine/signalBreacherEngine.test.ts`](src/engine/signalBreacherEngine.test.ts) — 240-slot 0-GC pool reuse, seeded determinism, Autonomous Companions, Telemetry Paint, Free Roam endless config, boss & pool bounds
+- [`src/persistence/persistence.test.ts`](src/persistence/persistence.test.ts) — Strict `16:9` framing, `RenderQualityMode` DPR resolver, `RunCustomizationConfig`, `v1 -> v2` shard refund, FNV-1a Cloud Save, 8 achievements
+- [`src/assets/assetPackRegistry.test.ts`](src/assets/assetPackRegistry.test.ts) — Complete 37-slot coverage, JSON manifest round-trip & cached `LayeredWeaponComposer` recipes
 - [`src/utils/foundationAndEditor.test.ts`](src/utils/foundationAndEditor.test.ts) — Math/PRNG, EN/ES/FR/DE parity, `EffectsManager`, Shaders, ModPack v2, Escort AI, CV Themes, OST & `TouchControlController`
 
 </details>
@@ -160,7 +160,7 @@ Tagged releases (`v*`) build and publish **Web bundles** and the **Android APK**
 
 ```bash
 sha256sum -c SHA256SUMS.txt                                         # macOS / Linux
-Get-FileHash .\Signal-Breacher-v1.1.0-Android-debug.apk -Algorithm SHA256  # Windows PowerShell
+Get-FileHash .\Signal-Breacher-v2.0.0-Android-debug.apk -Algorithm SHA256  # Windows PowerShell
 ```
 
 ---

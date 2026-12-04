@@ -6,6 +6,19 @@ import {
   type DecorationProp,
 } from './decorationRegistry';
 
+export type DecorationFilterMode = 'all' | 'static_only' | 'dynamic_only';
+
+/** Returns true when a decoration prop requires per-frame redraws rather than static baking. */
+export function isDecorationDynamic(
+  prop: DecorationProp,
+  useSprites: boolean,
+  reducedMotion: boolean
+): boolean {
+  if (reducedMotion) return false;
+  if (Math.abs(prop.rotSpeed) > 1e-4) return true;
+  return !useSprites && prop.kind === 'nav_beacon';
+}
+
 /** Renders all enabled decorations on the specified layer with SPR/SDF fallback parity. */
 export function renderDecorations(
   ctx: CanvasRenderingContext2D,
@@ -14,11 +27,15 @@ export function renderDecorations(
   timeSec: number,
   useSprites: boolean,
   spriteAtlas: SpriteAtlasLoader | undefined,
-  reducedMotion: boolean
+  reducedMotion: boolean,
+  filterMode: DecorationFilterMode = 'all'
 ): void {
   for (let i = 0; i < decorations.length; i++) {
     const prop = decorations[i];
     if (!prop.enabled || prop.layer !== layer) continue;
+    const isDynamic = isDecorationDynamic(prop, useSprites, reducedMotion);
+    if (filterMode === 'static_only' && isDynamic) continue;
+    if (filterMode === 'dynamic_only' && !isDynamic) continue;
 
     const meta = DECORATION_KIND_META[prop.kind];
     const size = meta.baseSizePx * prop.scale;

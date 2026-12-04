@@ -13,11 +13,13 @@ import {
   ATTACK_DEFINITIONS,
   FUSION_RECIPES,
   OPERATOR_DEFINITIONS,
+  applyPayloadToAttack,
   createAttackInstance,
   fuseAttackInstances,
   upgradeAttackInstance,
   xpForLevel,
 } from './rogueliteContent';
+import { generateProceduralWeaponRoll, WEAPON_CHASSIS_DEFS } from './proceduralWeapons';
 
 test('UPGRADE_NODES defines 20-node Research Lattice across 4 branches with valid DAG', () => {
   assert.equal(UPGRADE_NODES.length, 20);
@@ -119,5 +121,62 @@ test('XP curve scales monotonically and fusion validates curated/generic rules c
     assert.equal(hybrid.recipeUsed, null);
     assert.equal(hybrid.result.isFused, true);
     assert.equal(hybrid.result.delivery, 'pulse');
+  }
+});
+
+test('Procedural weapon generator is deterministic and Lv1/Lv2+ multi-effect fusion scales properly', () => {
+  const makeRng = (seedInit: number) => {
+    let s = seedInit >>> 0;
+    return () => {
+      s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  };
+  const payloads = ['shock', 'freeze', 'void_leech'] as const;
+  const mods = ['mod_chain', 'mod_rapid', 'mod_homing'] as const;
+
+  // Deterministic procedural roll
+  const r1 = generateProceduralWeaponRoll(makeRng(4242), 3, payloads, mods);
+  const r2 = generateProceduralWeaponRoll(makeRng(4242), 3, payloads, mods);
+  assert.deepEqual(r1, r2);
+  const chassis = WEAPON_CHASSIS_DEFS.find((c) => c.id === r1.visualRecipe.chassisId);
+  assert.ok(chassis, 'Generated visualRecipe references a valid chassis');
+  assert.ok(chassis.allowedDeliveries.includes(r1.delivery), 'Delivery is allowed by chassis');
+
+  // All Operators allow Lv1 Fusion & KARA carries bonus stack/potency stats
+  assert.ok(OPERATOR_DEFINITIONS.every((op) => op.minFusionLevel === 1));
+  const kara = OPERATOR_DEFINITIONS.find((o) => o.id === 'op_salvager')!;
+  assert.equal(kara.bonusEffectStackCapacity, 1);
+  assert.equal(kara.fusedDamageMult, 1.15);
+
+  // Lv1 Fusion works out of the box while Lv2+ yields stronger merged potency and stacked effects
+  const a1 = createAttackInstance('pulse_scanner', 'lv1_a');
+  const b1 = createAttackInstance('rail_dart', 'lv1_b');
+  const fusedLv1 = fuseAttackInstances(a1, b1, 'fused_lv1', 1, new Set(), 6, 1.0, false);
+  assert.equal(fusedLv1.ok, true);
+
+  const a3 = createAttackInstance('pulse_scanner', 'lv3_a');
+  const b3 = createAttackInstance('rail_dart', 'lv3_b');
+  applyPayloadToAttack(a3, 'fire', 6);
+  applyPayloadToAttack(b3, 'shock', 6);
+  upgradeAttackInstance(a3);
+  upgradeAttackInstance(a3);
+  upgradeAttackInstance(b3);
+  const fusedLv3 = fuseAttackInstances(a3, b3, 'fused_lv3', 1, new Set(), 8, 1.15, false);
+  assert.equal(fusedLv3.ok, true);
+  if (fusedLv1.ok && fusedLv3.ok) {
+    assert.ok(fusedLv3.result.damage > fusedLv1.result.damage);
+    assert.ok(fusedLv3.result.payloads.includes('fire'));
+    assert.ok(fusedLv3.result.payloads.includes('shock'));
+    assert.ok(fusedLv3.result.payloads.length >= 2, 'Hybrid inherits stacked payloads');
+
+    // Re-fusion unlocked in Free Roam mode merges chains cleanly
+    const c = createAttackInstance('cryo_lance', 'chain_c');
+    const chained = fuseAttackInstances(fusedLv3.result, c, 'fused_chain', 1, new Set(), 12, 1.0, true);
+    assert.equal(chained.ok, true);
+    if (chained.ok) {
+      assert.equal(chained.result.fusionTier, 2);
+      assert.ok(chained.result.payloads.includes('freeze'));
+    }
   }
 });

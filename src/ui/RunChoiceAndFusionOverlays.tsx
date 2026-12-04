@@ -4,7 +4,15 @@ import {
   type ArtRenderMode,
   type AssetSlotId,
 } from '../assets/assetPackRegistry';
-import { canFusePair, fuseAttackInstances, PAYLOAD_RULES } from '../domain/rogueliteContent';
+import { sharedWeaponComposer } from '../assets/layeredWeaponComposer';
+import {
+  ATTACK_DEFINITIONS,
+  canFusePair,
+  FUSION_RECIPES,
+  fuseAttackInstances,
+  OPERATOR_DEFINITIONS,
+  PAYLOAD_RULES,
+} from '../domain/rogueliteContent';
 import type { HudSnapshot } from '../engine/signalBreacherEngine';
 import { useI18n } from '../i18n/i18n';
 
@@ -216,13 +224,32 @@ export const LevelChoiceModal: React.FC<LevelChoiceModalProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           {pending.offers.map((offer, idx) => {
-            const targetDefId =
-              offer.attackDefId ??
-              hud.activeAttacks.find((a) => a.instanceId === offer.targetInstanceId)?.definitionId;
-            const iconSrc =
-              artMode === 'nanobanana_sprites' && targetDefId
+            const targetAtk = offer.targetInstanceId
+              ? hud.activeAttacks.find((a) => a.instanceId === offer.targetInstanceId)
+              : undefined;
+            const targetDefId = offer.attackDefId ?? targetAtk?.definitionId;
+            const hasDedicatedSprite =
+              artMode === 'nanobanana_sprites' &&
+              Boolean(targetDefId && ATTACK_DEFINITIONS.some((d) => d.id === targetDefId));
+            const iconSrc = offer.proceduralRoll
+              ? sharedWeaponComposer.getRecipeIconUrl(
+                  offer.proceduralRoll.visualRecipe,
+                  offer.proceduralRoll.payloads.map((p) => PAYLOAD_RULES[p].colorHex)
+                )
+              : hasDedicatedSprite && targetDefId
                 ? getSlotSrc(attackIdToAssetSlot(targetDefId))
-                : null;
+                : targetAtk
+                  ? sharedWeaponComposer.getAttackIconUrl(targetAtk)
+                  : null;
+            const stackBadges = offer.proceduralRoll
+              ? offer.proceduralRoll.payloads.map((p) => ({
+                  label: PAYLOAD_RULES[p].name,
+                  color: PAYLOAD_RULES[p].colorHex,
+                }))
+              : (targetAtk?.payloads ?? []).map((p) => ({
+                  label: PAYLOAD_RULES[p].name,
+                  color: PAYLOAD_RULES[p].colorHex,
+                }));
 
             return (
               <button
@@ -253,7 +280,22 @@ export const LevelChoiceModal: React.FC<LevelChoiceModalProps> = ({
                         className="w-9 h-9 rounded border border-[var(--sb-border)] object-cover shrink-0"
                       />
                     )}
-                    <div className="text-sm font-bold text-[var(--sb-text)] leading-tight">{offer.title}</div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-[var(--sb-text)] leading-tight">{offer.title}</div>
+                      {stackBadges.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-0.5">
+                          {stackBadges.slice(0, 3).map((b, bi) => (
+                            <span
+                              key={`${b.label}-${bi}`}
+                              className="px-1 py-0.2 rounded text-[9px] font-mono border bg-[var(--sb-bg)]"
+                              style={{ color: b.color, borderColor: `${b.color}55` }}
+                            >
+                              {b.label}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                   <div className="text-xs text-emerald-300/95 leading-snug mb-2">
                     + {offer.pros}
@@ -294,6 +336,8 @@ export const FusionLabModal: React.FC<FusionLabModalProps> = ({
 
   const atkA = hud.activeAttacks.find((a) => a.instanceId === slotA);
   const atkB = hud.activeAttacks.find((a) => a.instanceId === slotB);
+  const opFusedMult =
+    OPERATOR_DEFINITIONS.find((o) => o.id === hud.selectedOperatorId)?.fusedDamageMult ?? 1.0;
 
   const preview = useMemo(() => {
     if (!atkA || !atkB) {
@@ -304,21 +348,34 @@ export const FusionLabModal: React.FC<FusionLabModalProps> = ({
       atkB,
       'preview',
       hud.minFusionLevel,
-      hud.researchProfile.unlockedRecipeIds
+      hud.researchProfile.unlockedRecipeIds,
+      hud.maxEffectsPerWeapon,
+      opFusedMult,
+      hud.allowFusedReFusion
     );
-  }, [atkA, atkB, hud.minFusionLevel, hud.researchProfile.unlockedRecipeIds]);
+  }, [
+    atkA,
+    atkB,
+    hud.minFusionLevel,
+    hud.researchProfile.unlockedRecipeIds,
+    hud.maxEffectsPerWeapon,
+    opFusedMult,
+    hud.allowFusedReFusion,
+  ]);
 
   const check = canFusePair(
     atkA,
     atkB,
     hud.minFusionLevel,
-    hud.researchProfile.unlockedRecipeIds
+    hud.researchProfile.unlockedRecipeIds,
+    hud.allowFusedReFusion
   );
 
-  const previewIconSrc =
-    preview.ok && artMode === 'nanobanana_sprites'
+  const previewIconSrc = preview.ok
+    ? artMode === 'nanobanana_sprites' && preview.recipeUsed
       ? getSlotSrc(attackIdToAssetSlot(preview.result.definitionId))
-      : null;
+      : sharedWeaponComposer.getAttackIconUrl(preview.result)
+    : null;
 
   return (
     <div
@@ -352,11 +409,15 @@ export const FusionLabModal: React.FC<FusionLabModalProps> = ({
           {hud.activeAttacks.map((atk) => {
             const isA = slotA === atk.instanceId;
             const isB = slotB === atk.instanceId;
-            const eligible = !atk.isFused && atk.level >= hud.minFusionLevel;
+            const eligible = (hud.allowFusedReFusion || !atk.isFused) && atk.level >= hud.minFusionLevel;
+            const isCuratedKnown =
+              ATTACK_DEFINITIONS.some((d) => d.id === atk.definitionId) ||
+              FUSION_RECIPES.some((r) => r.id === atk.definitionId);
             const iconSrc =
-              artMode === 'nanobanana_sprites'
-                ? getSlotSrc(attackIdToAssetSlot(atk.definitionId))
-                : null;
+              artMode === 'nanobanana_sprites' && isCuratedKnown
+                ? getSlotSrc(attackIdToAssetSlot(atk.definitionId)) ??
+                  sharedWeaponComposer.getAttackIconUrl(atk)
+                : sharedWeaponComposer.getAttackIconUrl(atk);
 
             return (
               <div
@@ -382,8 +443,14 @@ export const FusionLabModal: React.FC<FusionLabModalProps> = ({
                     <span className="text-[var(--sb-text-muted)]">{atk.delivery.toUpperCase()}</span>
                   </div>
                   <div className="text-[11px] text-[var(--sb-text-muted)] mb-2">
-                    Payload: {atk.payload === 'kinetic' ? 'Kinetic' : PAYLOAD_RULES[atk.payload].name} ·{' '}
-                    {atk.damage} DMG
+                    Stack: {(atk.payloads?.length ?? 0) + (atk.modifiers?.length ?? 0)}/
+                    {hud.maxEffectsPerWeapon >= 99 ? '∞' : hud.maxEffectsPerWeapon} ·{' '}
+                    {atk.payloads?.length
+                      ? atk.payloads.map((p) => PAYLOAD_RULES[p].name).join(' + ')
+                      : atk.payload === 'kinetic'
+                        ? 'Kinetic'
+                        : PAYLOAD_RULES[atk.payload].name}{' '}
+                    · {atk.damage} DMG
                   </div>
                   <div className="flex items-center gap-2">
                     <button

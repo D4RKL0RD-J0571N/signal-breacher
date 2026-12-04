@@ -11,23 +11,51 @@ import {
   ATTACK_DEFINITION_MAP,
   ENCOUNTER_STAGES,
   MODIFIER_DEFINITIONS,
+  OPERATOR_COMPANIONS,
   OPERATOR_DEFINITIONS,
   OPERATOR_DEFINITION_MAP,
   PASSIVE_DEFINITIONS,
   PASSIVE_DEFINITION_MAP,
   PAYLOAD_RULES,
+  STATUS_PAYLOAD_TYPES,
   applyModifierToAttack,
   applyPayloadToAttack,
   createAttackInstance,
+  createCompanionInstance,
+  createProceduralAttackInstance,
   fuseAttackInstances,
   upgradeAttackInstance,
+  upgradeCompanionInstance,
   xpForLevel,
   type AttackInstance,
+  type CompanionInstance,
   type ModifierId,
   type OperatorDefinition,
   type PassiveInstance,
   type StatusPayloadType,
 } from '../domain/rogueliteContent';
+import {
+  generateProceduralWeaponRoll,
+  type ProceduralWeaponRoll,
+} from '../domain/proceduralWeapons';
+import {
+  createDefaultRunConfig,
+  resolveCustomSeedNumber,
+  sanitizeRunConfig,
+  type GameModeId,
+  type RunCustomizationConfig,
+} from '../persistence/runConfigStore';
+import {
+  MAX_BEAMS,
+  MAX_TURRETS,
+  applyTelemetryPaintSweep,
+  computeOrbitCoord,
+  createEmptyBeamSlot,
+  findBestAutonomousTarget,
+  stepAndFillBeams,
+  writeTurretSoAEntry,
+  type ActiveBeamSlot,
+} from './autonomousSystem';
 import {
   buildSectorStoryBeat,
   pickLevelUpComms,
@@ -44,6 +72,7 @@ import {
   CORE_RADIUS,
   CORE_X,
   CORE_Y,
+  type BeamFxView,
   type CorruptorTetherView,
   type DiveTelegraphView,
   type DroneFxView,
@@ -52,6 +81,7 @@ import {
   type ProjectileSoAView,
   type SignalNodeSoAView,
   type SignalShardSoAView,
+  type TurretSoAView,
 } from '../renderer/rendererTypes';
 import { hexToRgbTuple } from '../utils/color';
 import { lerpAngle } from '../utils/math';
@@ -94,11 +124,17 @@ export type SignalAudioEvent =
   | { type: 'victory' }
   | { type: 'defeat' }
   | { type: 'comms_blip' }
-  | { type: 'bolt_intercept' };
+  | { type: 'bolt_intercept' }
+  | { type: 'turret_shot' }
+  | { type: 'beam_hum' }
+  | { type: 'mortar_blast' }
+  | { type: 'paint_lock' }
+  | { type: 'chaos_overclock' };
 
 export type ChoiceOfferKind =
   | 'new_attack'
   | 'upgrade_attack'
+  | 'upgrade_companion'
   | 'apply_payload'
   | 'apply_modifier'
   | 'passive'
@@ -113,11 +149,20 @@ export interface RunChoiceOffer {
   tradeOff: string;
   accentHex: string;
   attackDefId?: string;
+  proceduralRoll?: ProceduralWeaponRoll;
   targetInstanceId?: string;
   payload?: StatusPayloadType;
   modifierId?: ModifierId;
   passiveId?: string;
   requiresReplacement?: boolean;
+}
+
+/** Zero-allocation mood telemetry struct queried per animation frame by UI audio bridges. */
+export interface MoodTelemetry {
+  phase: RunPhase;
+  bossActive: boolean;
+  coreRatio: number;
+  lastOutcome: RunOutcome | null;
 }
 
 export interface PendingLevelChoice {
@@ -201,7 +246,13 @@ export interface HudSnapshot {
   maxActiveSlots: number;
   passives: PassiveInstance[];
   maxPassiveSlots: number;
+  maxTurrets: number;
+  maxEffectsPerWeapon: number;
   minFusionLevel: number;
+  allowFusedReFusion: boolean;
+  companion: CompanionInstance | null;
+  gameMode: GameModeId;
+  paintedKillsThisRun: number;
   pendingChoice: PendingLevelChoice | null;
   pendingReplacementOffer: RunChoiceOffer | null;
   pendingStoryBeat: StoryBeatState | null;
@@ -231,7 +282,7 @@ export interface PersistedEngineState {
 
 interface ProjectileSlot {
   active: boolean;
-  ptype: 0 | 1 | 2 | 3; // 0 = dart, 1 = mine, 2 = fire zone, 3 = enemy void bolt
+  ptype: 0 | 1 | 2 | 3 | 4; // 0 = dart, 1 = mine, 2 = fire zone, 3 = enemy void bolt, 4 = mortar shell
   x: number;
   y: number;
   vx: number;
@@ -240,10 +291,13 @@ interface ProjectileSlot {
   radius: number;
   damage: number;
   payload: StatusPayloadType | 'kinetic';
+  ignoreArmor: boolean;
+  homingStrength: number;
   pierceLeft: number;
   ricochetLeft: number;
   detonateOnKill: boolean;
   ownerInstanceId: string;
+  ownerAttackRef: AttackInstance | null;
   age: number;
   duration: number;
   tickAccum: number;
@@ -260,8 +314,9 @@ interface DroneSlot {
   tickAccum: number;
 }
 
-const MAX_PROJECTILES = 192;
-const MAX_DRONES = 12;
+const MAX_PROJECTILES = 384;
+const MAX_DRONES = 24;
+const MAX_SPAWN_PROJECTILES_PER_TICK = 28;
 const KO_DISSOLVE_SEC = 0.24;
 
 function archetypeToKindNum(archetype: NodeArchetype): number {
@@ -357,6 +412,18 @@ export class SignalBreacherEngine {
 
   private activeAttacks: AttackInstance[] = [];
   private passives: PassiveInstance[] = [];
+  private companion: CompanionInstance | null = null;
+  private companionTimer = 0;
+  private runConfig: RunCustomizationConfig = createDefaultRunConfig('standard');
+  private endlessStageNumber = 6;
+  private endlessCheckpointSec = 60;
+  private leechKillCount = 0;
+  private paintedKillsThisRun = 0;
+  private proceduralRollSeq = 1;
+  private projectilesSpawnedThisTick = 0;
+  private orbitSpinAngle = 0;
+  private readonly chainVisited = new Uint8Array(MAX_NODES);
+  private chainVisitStamp = 1;
   private pendingChoice: PendingLevelChoice | null = null;
   private pendingReplacementOffer: RunChoiceOffer | null = null;
   private storyBeatsEnabled = false;
@@ -377,6 +444,8 @@ export class SignalBreacherEngine {
   private readonly pendingSpawns: PendingSquadSpawnSlot[];
   private readonly projectiles: ProjectileSlot[];
   private readonly drones: DroneSlot[];
+  private readonly beams: ActiveBeamSlot[];
+  private beamCursor = 0;
 
   private projectileCursor = 0;
 
@@ -409,6 +478,8 @@ export class SignalBreacherEngine {
     frozen: new Uint8Array(MAX_NODES),
     burning: new Uint8Array(MAX_NODES),
     corrupted: new Uint8Array(MAX_NODES),
+    leeched: new Uint8Array(MAX_NODES),
+    painted: new Uint8Array(MAX_NODES),
     isElite: new Uint8Array(MAX_NODES),
     isBoss: new Uint8Array(MAX_NODES),
   };
@@ -442,6 +513,32 @@ export class SignalBreacherEngine {
     y: new Float32Array(MAX_DRONES),
     radius: new Float32Array(MAX_DRONES),
     angle: new Float32Array(MAX_DRONES),
+  };
+
+  private readonly turretSoA: TurretSoAView = {
+    count: 0,
+    x: new Float32Array(MAX_TURRETS),
+    y: new Float32Array(MAX_TURRETS),
+    angle: new Float32Array(MAX_TURRETS),
+    radius: new Float32Array(MAX_TURRETS),
+    r: new Float32Array(MAX_TURRETS),
+    g: new Float32Array(MAX_TURRETS),
+    b: new Float32Array(MAX_TURRETS),
+    kind: new Uint8Array(MAX_TURRETS),
+    lockedPaint: new Uint8Array(MAX_TURRETS),
+  };
+
+  private readonly beamSoA: BeamFxView = {
+    count: 0,
+    x1: new Float32Array(MAX_BEAMS),
+    y1: new Float32Array(MAX_BEAMS),
+    x2: new Float32Array(MAX_BEAMS),
+    y2: new Float32Array(MAX_BEAMS),
+    width: new Float32Array(MAX_BEAMS),
+    r: new Float32Array(MAX_BEAMS),
+    g: new Float32Array(MAX_BEAMS),
+    b: new Float32Array(MAX_BEAMS),
+    alpha: new Float32Array(MAX_BEAMS),
   };
 
   private readonly tetherSoA: CorruptorTetherView = {
@@ -514,10 +611,13 @@ export class SignalBreacherEngine {
       radius: 10,
       damage: 10,
       payload: 'kinetic',
+      ignoreArmor: false,
+      homingStrength: 0,
       pierceLeft: 0,
       ricochetLeft: 0,
       detonateOnKill: false,
       ownerInstanceId: '',
+      ownerAttackRef: null,
       age: 0,
       duration: 2,
       tickAccum: 0,
@@ -525,6 +625,8 @@ export class SignalBreacherEngine {
       g: 211 / 255,
       b: 238 / 255,
     }));
+
+    this.beams = Array.from({ length: MAX_BEAMS }, () => createEmptyBeamSlot());
 
     this.drones = Array.from({ length: MAX_DRONES }, (_, idx) => ({
       x: CORE_X,
@@ -567,6 +669,8 @@ export class SignalBreacherEngine {
       arcs: this.effects.arcSoA,
       particles: this.effects.particleSoA,
       drones: this.droneSoA,
+      turrets: this.turretSoA,
+      beams: this.beamSoA,
       floatingTexts: this.effects.floatingTextSoA,
       corruptorTethers: this.tetherSoA,
       diveTelegraphs: this.diveTelegraphSoA,
@@ -631,6 +735,66 @@ export class SignalBreacherEngine {
   setOverdriveEnabled(enabled: boolean): void {
     this.research = BreachStatDomain.computeEffectiveResearch(this.graph.getLevelsMap());
     this.overdriveEnabled = enabled && this.research.overdriveUnlocked;
+  }
+
+  /** Sets custom Pre-Run / Free Roam sandbox configuration cleanly. */
+  setRunCustomizationConfig(cfg: Partial<RunCustomizationConfig>): void {
+    this.runConfig = sanitizeRunConfig(cfg);
+  }
+
+  /** Returns current sanitized RunCustomizationConfig. */
+  getRunCustomizationConfig(): RunCustomizationConfig {
+    return { ...this.runConfig };
+  }
+
+  /** Zero-allocation mood query for RAF music controller (never clones HUD snapshots). */
+  peekMoodTelemetry(out: MoodTelemetry): void {
+    let bossActive = false;
+    for (let i = 0; i < MAX_NODES; i++) {
+      const n = this.nodes[i];
+      if (n.active && !n.dissolving && n.isBoss) {
+        bossActive = true;
+        break;
+      }
+    }
+    out.phase = this.phase;
+    out.bossActive = bossActive;
+    out.coreRatio = this.coreIntegrity / Math.max(1, this.maxCoreIntegrity);
+    out.lastOutcome = this.lastRunSummary?.outcome ?? null;
+  }
+
+  private getEffectiveMaxActiveSlots(): number {
+    if (this.runConfig.mode === 'free_roam') return this.runConfig.maxActiveSlots;
+    return this.currentOperator.maxActiveSlots + this.getPassiveLevel('pas_tactical_rig');
+  }
+
+  private getEffectiveMaxPassiveSlots(): number {
+    if (this.runConfig.mode === 'free_roam') return this.runConfig.maxPassiveSlots;
+    return this.currentOperator.maxPassiveSlots;
+  }
+
+  private getEffectiveMaxTurrets(): number {
+    const bonus =
+      this.getPassiveLevel('pas_tactical_rig') + this.getPassiveLevel('pas_turret_array') * 2;
+    if (this.runConfig.mode === 'free_roam') return this.runConfig.maxTurrets + bonus;
+    return (this.currentOperator.id === 'op_architect' ? 8 : 6) + bonus;
+  }
+
+  private getEffectiveMaxEffectsPerWeapon(): number {
+    const matrixBonus = this.getPassiveLevel('pas_effect_matrix') * 2;
+    if (this.runConfig.mode === 'free_roam') {
+      return Math.min(99, this.runConfig.maxEffectsPerWeapon + matrixBonus);
+    }
+    return (
+      4 +
+      this.currentOperator.bonusEffectStackCapacity +
+      this.research.effectStackCapBonus +
+      matrixBonus
+    );
+  }
+
+  private getEffectiveMinFusionLevel(): 1 | 2 {
+    return this.runConfig.mode === 'free_roam' ? this.runConfig.minFusionLevel : 1;
   }
 
   getPhase(): RunPhase {
@@ -814,6 +978,11 @@ export class SignalBreacherEngine {
     for (let i = 0; i < MAX_PROJECTILES; i++) {
       this.projectiles[i].active = false;
     }
+    for (let i = 0; i < MAX_BEAMS; i++) {
+      this.beams[i].active = false;
+    }
+    this.turretSoA.count = 0;
+    this.beamSoA.count = 0;
     this.effects.reset();
     this.shardPool.reset(true);
     this.audioEvents.length = 0;
@@ -837,6 +1006,11 @@ export class SignalBreacherEngine {
       this.overdriveEnabled = false;
     }
 
+    if (this.runConfig.mode === 'free_roam') {
+      const customSeed = resolveCustomSeedNumber(this.runConfig.seedOverride);
+      if (customSeed !== undefined) this.rngState = customSeed;
+    }
+
     this.currentOperator =
       OPERATOR_DEFINITION_MAP.get(this.selectedOperatorId) ?? OPERATOR_DEFINITIONS[0];
 
@@ -844,6 +1018,12 @@ export class SignalBreacherEngine {
     this.runNumber += 1;
     this.phase = RunPhase.ActiveRun;
     this.newlyDiscoveredThisRun = [];
+    this.leechKillCount = 0;
+    this.paintedKillsThisRun = 0;
+    this.proceduralRollSeq = 1;
+    this.endlessStageNumber = 1;
+    this.endlessCheckpointSec = 60;
+    this.orbitSpinAngle = 0;
 
     this.maxCoreIntegrity =
       this.currentOperator.maxCoreIntegrity + this.research.coreIntegrityBonus;
@@ -888,6 +1068,8 @@ export class SignalBreacherEngine {
       return inst;
     });
     this.passives = [];
+    this.companion = createCompanionInstance(this.currentOperator.companionId);
+    this.companionTimer = 0.25;
 
     this.recordCodexDiscovery('operators', this.currentOperator.id, this.currentOperator.name);
 
@@ -1116,6 +1298,9 @@ export class SignalBreacherEngine {
       slot.corruptionTimer = 0;
       slot.corruptionStacks = 0;
       slot.corruptionTickAccum = 0;
+      slot.leechTimer = 0;
+      slot.leechStacks = 0;
+      slot.paintTimer = 0;
       slot.bossPhase = 1;
       slot.bossShieldTimer = 0;
       slot.bossExposedTimer = 0;
@@ -1209,8 +1394,33 @@ export class SignalBreacherEngine {
     return this.drones[index]?.facing ?? 0;
   }
 
+  private spawnBeamFx(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    width: number,
+    duration: number,
+    colorHex: string
+  ): void {
+    const slot = this.beams[this.beamCursor];
+    this.beamCursor = (this.beamCursor + 1) % MAX_BEAMS;
+    const [r, g, b] = hexToRgbTuple(colorHex);
+    slot.active = true;
+    slot.x1 = x1;
+    slot.y1 = y1;
+    slot.x2 = x2;
+    slot.y2 = y2;
+    slot.width = width;
+    slot.age = 0;
+    slot.duration = duration;
+    slot.r = r;
+    slot.g = g;
+    slot.b = b;
+  }
+
   private spawnProjectile(
-    ptype: 0 | 1 | 2 | 3,
+    ptype: 0 | 1 | 2 | 3 | 4,
     x: number,
     y: number,
     vx: number,
@@ -1223,8 +1433,15 @@ export class SignalBreacherEngine {
     detonateOnKill: boolean,
     ownerInstanceId: string,
     duration: number,
-    colorHex: string
+    colorHex: string,
+    ignoreArmor = false,
+    homingStrength = 0,
+    ownerAttackRef: AttackInstance | null = null
   ): void {
+    if (ptype !== 3 && this.projectilesSpawnedThisTick >= MAX_SPAWN_PROJECTILES_PER_TICK) {
+      return;
+    }
+    if (ptype !== 3) this.projectilesSpawnedThisTick++;
     const slot = this.projectiles[this.projectileCursor];
     this.projectileCursor = (this.projectileCursor + 1) % MAX_PROJECTILES;
     const [r, g, b] = hexToRgbTuple(colorHex);
@@ -1234,14 +1451,17 @@ export class SignalBreacherEngine {
     slot.y = y;
     slot.vx = vx;
     slot.vy = vy;
-    slot.rotation = ptype === 0 || ptype === 3 ? Math.atan2(vy, vx) : 0;
+    slot.rotation = ptype === 0 || ptype === 3 || ptype === 4 ? Math.atan2(vy, vx) : 0;
     slot.radius = radius;
     slot.damage = damage;
     slot.payload = payload;
+    slot.ignoreArmor = ignoreArmor;
+    slot.homingStrength = homingStrength;
     slot.pierceLeft = pierceLeft;
     slot.ricochetLeft = ricochetLeft;
     slot.detonateOnKill = detonateOnKill;
     slot.ownerInstanceId = ownerInstanceId;
+    slot.ownerAttackRef = ownerAttackRef;
     slot.age = 0;
     slot.duration = duration;
     slot.tickAccum = 0;
@@ -1336,7 +1556,8 @@ export class SignalBreacherEngine {
     if (!node.active || node.dissolving) return;
 
     const coolantLvl = this.getPassiveLevel('pas_cryo_coolant');
-    const durMult = 1 + 0.3 * coolantLvl;
+    const matrixLvl = this.getPassiveLevel('pas_effect_matrix');
+    const durMult = 1 + 0.3 * coolantLvl + 0.15 * matrixLvl;
 
     switch (payload) {
       case 'shock':
@@ -1367,6 +1588,13 @@ export class SignalBreacherEngine {
         node.corruptionStacks = Math.min(
           PAYLOAD_RULES.corruption.maxStacks,
           node.corruptionStacks + 1
+        );
+        break;
+      case 'void_leech':
+        node.leechTimer = PAYLOAD_RULES.void_leech.durationSec * durMult;
+        node.leechStacks = Math.min(
+          PAYLOAD_RULES.void_leech.maxStacks,
+          node.leechStacks + 1
         );
         break;
     }
@@ -1403,6 +1631,7 @@ export class SignalBreacherEngine {
       ignoreArmor?: boolean;
       isPulseOrChain?: boolean;
       isShatterHit?: boolean;
+      isAutonomousHit?: boolean;
       detonateOnKill?: boolean;
       ownerAttack?: AttackInstance;
       allowChainMod?: boolean;
@@ -1412,9 +1641,31 @@ export class SignalBreacherEngine {
     if (!node.active || node.dissolving) return false;
 
     const payload = options.payload ?? 'kinetic';
-    this.applyStatusFromPayload(index, payload);
+    if (options.ownerAttack && options.ownerAttack.payloads.length > 0) {
+      for (let pi = 0; pi < options.ownerAttack.payloads.length; pi++) {
+        this.applyStatusFromPayload(index, options.ownerAttack.payloads[pi]);
+      }
+    } else {
+      this.applyStatusFromPayload(index, payload);
+    }
 
     let dmg = rawDamage;
+
+    // Tactical Rig power split compensation (-5% direct hit per rig rank)
+    const rigLvl = this.getPassiveLevel('pas_tactical_rig');
+    if (rigLvl > 0) {
+      dmg *= Math.max(0.75, 1 - 0.05 * rigLvl);
+    }
+
+    // Autonomous Telemetry Paint synergy (+25% Focus Damage & Crit vs Painted foes)
+    if (options.isAutonomousHit && node.paintTimer > 0) {
+      dmg *= 1.25;
+      if (this.nextRng() < 0.15 || options.ownerAttack?.modifiers.includes('mod_overcharge')) {
+        dmg *= 1.5;
+      }
+    } else if (options.ownerAttack?.modifiers.includes('mod_overcharge') && node.paintTimer > 0) {
+      dmg *= 1.15;
+    }
 
     // Operator isolated penalty (Conductor)
     if (this.currentOperator.isolatedDamageMult !== 1 && this.isNodeIsolated(index)) {
@@ -1434,7 +1685,8 @@ export class SignalBreacherEngine {
       (node.shockTimer > 0 ||
         node.freezeTimer > 0 ||
         node.fireTimer > 0 ||
-        node.corruptionTimer > 0)
+        node.corruptionTimer > 0 ||
+        node.leechTimer > 0)
     ) {
       dmg *= 1 + 0.18 * coolantLvl;
     }
@@ -1523,13 +1775,41 @@ export class SignalBreacherEngine {
       }
     }
 
-    const shardYield = node.baseShards;
+    // Void Leech siphon restore (every 4 leeched kills heals +1 Core & +0.6s shield)
+    if (node.leechTimer > 0) {
+      this.leechKillCount += 1;
+      if (this.leechKillCount >= 4) {
+        this.leechKillCount = 0;
+        this.coreIntegrity = Math.min(this.maxCoreIntegrity, this.coreIntegrity + 1);
+        this.coreShieldTimer = Math.max(this.coreShieldTimer, 0.6);
+        this.spawnFloatingText(CORE_X, CORE_Y - 22, '+1 VOID LEECH', '#F472B6');
+      }
+    }
+
+    // Telemetry Paint / Active Drag Bounty (+35% Shards & +25% XP vs idle kills)
+    const sDx = node.x - this.cursorX;
+    const sDy = node.y - this.cursorY;
+    const scanR = this.getEffectiveScannerRadius() * 1.15;
+    const isPaintedKill =
+      node.paintTimer > 0 || sDx * sDx + sDy * sDy <= (scanR + node.radius) * (scanR + node.radius);
+    if (isPaintedKill) {
+      this.paintedKillsThisRun += 1;
+    }
+
+    const shardYield = isPaintedKill
+      ? Math.max(node.baseShards + 1, Math.round(node.baseShards * 1.35))
+      : node.baseShards;
     const overflow = this.shardPool.spawnBurst(node.x, node.y, shardYield, () => this.nextRng());
     if (overflow > 0) {
       this.atRiskShardsThisRun += overflow;
     }
 
-    this.spawnFloatingText(node.x, node.y - 10, `+${shardYield}`, '#FDE68A');
+    this.spawnFloatingText(
+      node.x,
+      node.y - 10,
+      isPaintedKill ? `+${shardYield} LOCK` : `+${shardYield}`,
+      isPaintedKill ? '#FBBF24' : '#FDE68A'
+    );
     const [pr, pg, pb] = archetypeRgb(node.archetype);
     this.effects.spawnParticleBurst(
       node.x,
@@ -1543,12 +1823,13 @@ export class SignalBreacherEngine {
       () => this.nextRng(),
       node.isElite || node.isBoss ? 3.5 : 2.6
     );
+    const effectiveXp = isPaintedKill ? Math.round(node.xpYield * 1.25) : node.xpYield;
     this.destroyedSignals.push({
       x: node.x,
       y: node.y,
       archetype: node.archetype,
       shardYield,
-      xpYield: node.xpYield,
+      xpYield: effectiveXp,
     });
     this.pushAudioEvent({ type: 'shatter', archetype: node.archetype });
 
@@ -1569,11 +1850,17 @@ export class SignalBreacherEngine {
     if (node.isBoss) {
       this.bossDefeatedThisRun = true;
       this.addTrauma(0.5);
-      this.finishRun('VICTORY');
-      return true;
+      if (this.runConfig.mode === 'standard') {
+        this.finishRun('VICTORY');
+        return true;
+      }
+      // Endless Free Roam Boss Bounty + automatic checkpoint bank!
+      this.bankedShardsThisRun += this.atRiskShardsThisRun + 50;
+      this.atRiskShardsThisRun = 0;
+      this.spawnFloatingText(CORE_X, CORE_Y - 56, 'ENDLESS BOSS BOUNTY +50!', '#34D399');
     }
 
-    this.awardXp(node.xpYield, node.isElite ? 'Elite Bounty' : 'Combat Telemetry');
+    this.awardXp(effectiveXp, node.isElite ? 'Elite Bounty' : isPaintedKill ? 'Painted Telemetry' : 'Combat Telemetry');
     return true;
   }
 
@@ -1587,7 +1874,11 @@ export class SignalBreacherEngine {
     allowRicochetBounce = false
   ): void {
     let currentIdx = sourceIdx;
-    const visited = new Set<number>([sourceIdx]);
+    this.chainVisitStamp = (this.chainVisitStamp % 250) + 1;
+    if (this.chainVisitStamp === 1) this.chainVisited.fill(0);
+    const stamp = this.chainVisitStamp;
+    this.chainVisited[sourceIdx] = stamp;
+
     const [r, g, b] =
       payload === 'freeze'
         ? [147 / 255, 197 / 255, 253 / 255]
@@ -1600,7 +1891,7 @@ export class SignalBreacherEngine {
       let bestDistSq = range * range;
 
       for (let i = 0; i < MAX_NODES; i++) {
-        if (visited.has(i)) continue;
+        if (this.chainVisited[i] === stamp) continue;
         const cand = this.nodes[i];
         if (!cand.active || cand.dissolving) continue;
         const dx = cand.x - src.x;
@@ -1614,7 +1905,7 @@ export class SignalBreacherEngine {
 
       if (bestIdx === -1) break;
       jumpedAny = true;
-      visited.add(bestIdx);
+      this.chainVisited[bestIdx] = stamp;
       const target = this.nodes[bestIdx];
       this.spawnArc(src.x, src.y, target.x, target.y, r, g, b);
       this.applyDamageToNode(bestIdx, chainDmg, {
@@ -1706,13 +1997,20 @@ export class SignalBreacherEngine {
     this.pushAudioEvent({ type: 'overclock' });
 
     let anyShattered = false;
+    let detonatedPaint = false;
     this.interceptEnemyBoltsInCircle(this.cursorX, this.cursorY, radius);
     for (let i = 0; i < MAX_NODES; i++) {
       const node = this.nodes[i];
       if (!node.active || node.dissolving) continue;
       const dist = Math.hypot(node.x - this.cursorX, node.y - this.cursorY);
       if (dist <= radius + node.radius) {
-        const shattered = this.applyDamageToNode(i, damage, {
+        const hadPaint = node.paintTimer > 0;
+        const hitDmg = hadPaint ? Math.round(damage * 1.3) : damage;
+        if (hadPaint) {
+          node.paintTimer = 0;
+          detonatedPaint = true;
+        }
+        const shattered = this.applyDamageToNode(i, hitDmg, {
           payload,
           isPulseOrChain: true,
           isShatterHit: true,
@@ -1720,6 +2018,9 @@ export class SignalBreacherEngine {
         });
         if (shattered) anyShattered = true;
       }
+    }
+    if (detonatedPaint && this.activeAttacks.some((a) => a.fusionTier > 0)) {
+      this.pushAudioEvent({ type: 'chaos_overclock' });
     }
 
     if (anyShattered) {
@@ -1788,7 +2089,105 @@ export class SignalBreacherEngine {
     slot.facing = lerpAngle(slot.facing, desiredFacing, Math.min(1, simDt * 12));
   }
 
-  private stepAttacks(simDt: number): void {
+  private stepCompanionsAndTurrets(simDt: number): void {
+    this.orbitSpinAngle = (this.orbitSpinAngle + simDt * 0.52) % (Math.PI * 2);
+    this.projectilesSpawnedThisTick = 0;
+
+    let turretWrite = 0;
+    const maxTurrets = this.getEffectiveMaxTurrets();
+    const turretArrayLvl = this.getPassiveLevel('pas_turret_array');
+    const rateMult = 1 + 0.18 * turretArrayLvl;
+
+    if (this.companion) {
+      const comp = this.companion;
+      const [cr, cg, cb] = hexToRgbTuple(comp.colorHex);
+      const compCount = Math.min(maxTurrets, comp.count);
+      const orbitR = comp.kindNum === 1 ? 150 : comp.kindNum === 3 ? 118 : 132;
+      this.companionTimer -= simDt * rateMult;
+      const shouldFire = this.companionTimer <= 0;
+      if (shouldFire) {
+        this.companionTimer = comp.cooldownSec;
+      }
+
+      for (let i = 0; i < compCount; i++) {
+        const pos = computeOrbitCoord(i, compCount, orbitR, this.orbitSpinAngle * 0.4);
+        const tIdx = findBestAutonomousTarget(this.nodes, pos.x, pos.y, 440, MAX_NODES);
+        const target = tIdx >= 0 ? this.nodes[tIdx] : null;
+        const aimAngle = target
+          ? Math.atan2(target.y - pos.y, target.x - pos.x)
+          : Math.atan2(pos.y - CORE_Y, pos.x - CORE_X);
+
+        turretWrite = writeTurretSoAEntry(
+          this.turretSoA,
+          turretWrite,
+          pos.x,
+          pos.y,
+          aimAngle,
+          12,
+          cr,
+          cg,
+          cb,
+          comp.kindNum,
+          Boolean(target && target.paintTimer > 0)
+        );
+
+        if (shouldFire && target && tIdx >= 0) {
+          if (comp.kindNum === 1) {
+            // VEX Arc Coil Pylon
+            this.spawnArc(pos.x, pos.y, target.x, target.y, cr, cg, cb);
+            this.applyDamageToNode(tIdx, comp.damage, {
+              payload: 'shock',
+              isPulseOrChain: true,
+              isAutonomousHit: true,
+            });
+            this.triggerChainArcs(tIdx, 2, 145, comp.damage * 0.68, 'shock', undefined, false);
+            this.pushAudioEvent({ type: 'arc_zap' });
+          } else if (comp.kindNum === 3) {
+            // ZERO Thermal Beam Sentry
+            this.spawnBeamFx(pos.x, pos.y, target.x, target.y, 4, 0.22, comp.colorHex);
+            this.applyDamageToNode(tIdx, comp.damage, {
+              payload: 'fire',
+              ignoreArmor: true,
+              isAutonomousHit: true,
+            });
+            this.pushAudioEvent({ type: 'beam_hum' });
+          } else {
+            // BASTION Turret / KARA Seeker
+            const spd = comp.kindNum === 2 ? 410 : 480;
+            const pPayload = comp.payloads[0] ?? 'kinetic';
+            this.spawnProjectile(
+              0,
+              pos.x,
+              pos.y,
+              Math.cos(aimAngle) * spd,
+              Math.sin(aimAngle) * spd,
+              10,
+              comp.damage,
+              pPayload,
+              0,
+              0,
+              false,
+              '',
+              1.6,
+              comp.colorHex,
+              false,
+              comp.kindNum === 2 ? 0.55 : 0.15
+            );
+            this.pushAudioEvent({ type: 'turret_shot' });
+          }
+        }
+      }
+
+      // Harvester Seeker gently pulls outer shards toward Core during idle play
+      if (comp.kindNum === 2) {
+        const pullCenter = computeOrbitCoord(0, 1, 185, -this.orbitSpinAngle * 1.4);
+        this.shardPool.step(simDt * 0.25, pullCenter.x, pullCenter.y, 130, this.shardStepResult);
+        if (this.shardStepResult.collectedValue > 0) {
+          this.atRiskShardsThisRun += this.shardStepResult.collectedValue;
+        }
+      }
+    }
+
     let totalDroneSlotOffset = 0;
 
     for (let aIdx = 0; aIdx < this.activeAttacks.length; aIdx++) {
@@ -1799,7 +2198,7 @@ export class SignalBreacherEngine {
         const orbitR = atk.fusionRecipeId === 'evo_tesla_escorts' ? 185 : 215;
         const speed = atk.fusionRecipeId === 'evo_tesla_escorts' ? 1.35 : 0.95;
         const scanR = atk.radius * this.currentOperator.droneAndMineRadiusMult;
-        const count = Math.min(6, Math.max(1, atk.droneCount));
+        const count = Math.min(8, Math.max(1, atk.droneCount));
         for (let d = 0; d < count && totalDroneSlotOffset + d < MAX_DRONES; d++) {
           this.updateEscortDroneSlot(
             this.drones[totalDroneSlotOffset + d],
@@ -1815,7 +2214,6 @@ export class SignalBreacherEngine {
         atk.cooldownTimer -= simDt;
         if (atk.cooldownTimer <= 0) {
           atk.cooldownTimer += atk.cooldownSec;
-          const scanR = atk.radius * this.currentOperator.droneAndMineRadiusMult;
           for (let d = 0; d < count && totalDroneSlotOffset + d < MAX_DRONES; d++) {
             const slot = this.drones[totalDroneSlotOffset + d];
             this.interceptEnemyBoltsInCircle(slot.x, slot.y, scanR);
@@ -1825,6 +2223,7 @@ export class SignalBreacherEngine {
               if (Math.hypot(node.x - slot.x, node.y - slot.y) <= scanR + node.radius) {
                 this.applyDamageToNode(i, atk.damage, {
                   payload: atk.payload,
+                  isAutonomousHit: true,
                   detonateOnKill: atk.modifiers.includes('mod_detonate'),
                   ownerAttack: atk,
                   allowChainMod: true,
@@ -1849,15 +2248,168 @@ export class SignalBreacherEngine {
         continue;
       }
 
-      atk.cooldownTimer -= simDt;
+      // Autonomous perimeter turret / orbital saw / beam visual rendering even between fire ticks
+      const isTurretSlot =
+        atk.delivery === 'turret_volley' ||
+        atk.delivery === 'beam_sweep' ||
+        atk.delivery === 'orbital_saw';
+      const [tr, tg, tb] = hexToRgbTuple(atk.colorHex);
+      const tCount = isTurretSlot
+        ? Math.min(Math.max(1, atk.turretCount || 2), Math.max(0, maxTurrets - turretWrite))
+        : 0;
+      const tBaseWrite = turretWrite;
+      if (isTurretSlot && tCount > 0) {
+        const ringR = atk.delivery === 'orbital_saw' ? 168 : 205;
+        const kindByte: 0 | 1 | 3 | 4 =
+          atk.delivery === 'orbital_saw' ? 4 : atk.delivery === 'beam_sweep' ? 3 : 0;
+        const spin =
+          atk.delivery === 'orbital_saw'
+            ? this.orbitSpinAngle * 2.6 + aIdx
+            : -this.orbitSpinAngle * 0.35 + aIdx * 0.8;
+        for (let k = 0; k < tCount; k++) {
+          const p = computeOrbitCoord(k, tCount, ringR, spin);
+          const lockedIdx = findBestAutonomousTarget(this.nodes, p.x, p.y, 460, MAX_NODES);
+          const aim =
+            atk.delivery === 'orbital_saw'
+              ? this.orbitSpinAngle * 8 + k
+              : lockedIdx >= 0
+                ? Math.atan2(this.nodes[lockedIdx].y - p.y, this.nodes[lockedIdx].x - p.x)
+                : spin;
+          turretWrite = writeTurretSoAEntry(
+            this.turretSoA,
+            turretWrite,
+            p.x,
+            p.y,
+            aim,
+            atk.delivery === 'orbital_saw' ? 16 : 12,
+            tr,
+            tg,
+            tb,
+            kindByte,
+            lockedIdx >= 0 && this.nodes[lockedIdx].paintTimer > 0
+          );
+        }
+      }
+
+      atk.cooldownTimer -= simDt * (isTurretSlot ? rateMult : 1);
       if (atk.cooldownTimer > 0) continue;
       atk.cooldownTimer += atk.cooldownSec;
 
       const ignoreArmor = atk.modifiers.includes('mod_pierce');
       const detonateOnKill = atk.modifiers.includes('mod_detonate');
       const hasOrbit = atk.modifiers.includes('mod_orbit');
+      const homing = atk.modifiers.includes('mod_homing') ? 0.65 : 0;
+      const rico = atk.modifiers.includes('mod_ricochet') ? 2 : 0;
+      const pierce = ignoreArmor ? 2 : 0;
 
-      if (atk.delivery === 'pulse') {
+      if (atk.delivery === 'turret_volley') {
+        const mountCount = Math.max(1, tCount);
+        const bolts = Math.max(1, atk.projectileCount);
+        for (let m = 0; m < mountCount; m++) {
+          const tx = tBaseWrite + m < turretWrite ? this.turretSoA.x[tBaseWrite + m] : CORE_X;
+          const ty = tBaseWrite + m < turretWrite ? this.turretSoA.y[tBaseWrite + m] : CORE_Y;
+          const lockedIdx = findBestAutonomousTarget(this.nodes, tx, ty, 520, MAX_NODES);
+          if (lockedIdx < 0) continue;
+          const target = this.nodes[lockedIdx];
+          const baseAng = Math.atan2(target.y - ty, target.x - tx);
+          for (let bIdx = 0; bIdx < bolts; bIdx++) {
+            const off = bolts === 1 ? 0 : (bIdx - (bolts - 1) * 0.5) * 0.16;
+            const ang = baseAng + off;
+            const spd = atk.projectileSpeed || 460;
+            this.spawnProjectile(
+              0,
+              tx,
+              ty,
+              Math.cos(ang) * spd,
+              Math.sin(ang) * spd,
+              Math.max(10, atk.radius * 0.55),
+              atk.damage,
+              atk.payload,
+              pierce,
+              rico,
+              detonateOnKill,
+              atk.instanceId,
+              1.9,
+              atk.colorHex,
+              ignoreArmor,
+              homing,
+              atk
+            );
+          }
+        }
+        this.pushAudioEvent({ type: 'turret_shot' });
+      } else if (atk.delivery === 'beam_sweep') {
+        const mountCount = Math.max(1, tCount);
+        for (let m = 0; m < mountCount; m++) {
+          const tx = tBaseWrite + m < turretWrite ? this.turretSoA.x[tBaseWrite + m] : CORE_X;
+          const ty = tBaseWrite + m < turretWrite ? this.turretSoA.y[tBaseWrite + m] : CORE_Y;
+          const targetIdx = findBestAutonomousTarget(this.nodes, tx, ty, atk.radius + 220, MAX_NODES);
+          if (targetIdx < 0) continue;
+          const target = this.nodes[targetIdx];
+          this.spawnBeamFx(tx, ty, target.x, target.y, 4.5, 0.24, atk.colorHex);
+          this.applyDamageToNode(targetIdx, atk.damage, {
+            payload: atk.payload,
+            ignoreArmor: true,
+            isAutonomousHit: true,
+            detonateOnKill,
+            ownerAttack: atk,
+            allowChainMod: true,
+          });
+        }
+        this.pushAudioEvent({ type: 'beam_hum' });
+      } else if (atk.delivery === 'orbital_saw') {
+        const sawCount = Math.max(1, tCount);
+        const sawR = Math.max(28, atk.radius);
+        for (let s = 0; s < sawCount; s++) {
+          const sx = tBaseWrite + s < turretWrite ? this.turretSoA.x[tBaseWrite + s] : CORE_X;
+          const sy = tBaseWrite + s < turretWrite ? this.turretSoA.y[tBaseWrite + s] : CORE_Y;
+          this.interceptEnemyBoltsInCircle(sx, sy, sawR);
+          for (let i = 0; i < MAX_NODES; i++) {
+            const node = this.nodes[i];
+            if (!node.active || node.dissolving) continue;
+            if (Math.hypot(node.x - sx, node.y - sy) <= sawR + node.radius) {
+              this.applyDamageToNode(i, atk.damage, {
+                payload: atk.payload,
+                ignoreArmor,
+                isAutonomousHit: true,
+                detonateOnKill,
+                ownerAttack: atk,
+              });
+            }
+          }
+        }
+      } else if (atk.delivery === 'mortar_strike') {
+        const shellCount = Math.max(1, atk.projectileCount);
+        const targetIdx = findBestAutonomousTarget(this.nodes, this.cursorX, this.cursorY, 440, MAX_NODES);
+        const aimX = targetIdx >= 0 ? this.nodes[targetIdx].x : this.cursorX;
+        const aimY = targetIdx >= 0 ? this.nodes[targetIdx].y : this.cursorY;
+        const baseAng = Math.atan2(aimY - CORE_Y, aimX - CORE_X);
+        const spd = atk.projectileSpeed || 310;
+        for (let m = 0; m < shellCount; m++) {
+          const off = shellCount === 1 ? 0 : (m - (shellCount - 1) * 0.5) * 0.25;
+          const ang = baseAng + off;
+          this.spawnProjectile(
+            4,
+            CORE_X,
+            CORE_Y,
+            Math.cos(ang) * spd,
+            Math.sin(ang) * spd,
+            atk.radius,
+            atk.damage,
+            atk.payload,
+            0,
+            0,
+            detonateOnKill,
+            atk.instanceId,
+            1.4,
+            atk.colorHex,
+            ignoreArmor,
+            homing,
+            atk
+          );
+        }
+        this.pushAudioEvent({ type: 'mortar_blast' });
+      } else if (atk.delivery === 'pulse') {
         const effR =
           atk.radius * this.currentOperator.scannerRadiusMult * this.research.scannerRadiusMult;
         const dmg = atk.damage * this.currentOperator.scannerDamageMult;
@@ -1976,8 +2528,6 @@ export class SignalBreacherEngine {
         const baseAngle = Math.atan2(this.cursorY - CORE_Y, this.cursorX - CORE_X);
         const count = Math.max(1, atk.projectileCount);
         const spread = count > 1 ? 0.22 : 0;
-        const pierce = ignoreArmor ? 2 : 0;
-        const rico = atk.modifiers.includes('mod_ricochet') ? 2 : 0;
         this.pushAudioEvent({ type: atk.payload === 'freeze' ? 'cryo_shatter' : 'rail_dart_shot' });
         for (let p = 0; p < count; p++) {
           const offset = count === 1 ? 0 : (p - (count - 1) * 0.5) * spread;
@@ -1996,7 +2546,10 @@ export class SignalBreacherEngine {
             detonateOnKill,
             atk.instanceId,
             2.4,
-            atk.colorHex
+            atk.colorHex,
+            ignoreArmor,
+            homing,
+            atk
           );
         }
       } else if (atk.delivery === 'mine') {
@@ -2019,7 +2572,10 @@ export class SignalBreacherEngine {
             detonateOnKill,
             atk.instanceId,
             10,
-            atk.colorHex
+            atk.colorHex,
+            ignoreArmor,
+            0,
+            atk
           );
         }
       } else if (atk.delivery === 'aura') {
@@ -2043,6 +2599,7 @@ export class SignalBreacherEngine {
       }
     }
 
+    this.turretSoA.count = Math.min(MAX_TURRETS, turretWrite);
     this.droneSoA.count = Math.min(MAX_DRONES, totalDroneSlotOffset);
   }
 
@@ -2052,14 +2609,27 @@ export class SignalBreacherEngine {
       if (!p.active) continue;
       p.age += simDt;
       if (p.age >= p.duration) {
+        if (p.ptype === 4) {
+          this.detonateMortarShell(p);
+        }
         p.active = false;
         continue;
       }
 
-      const owner = this.activeAttacks.find((a) => a.instanceId === p.ownerInstanceId);
+      const owner = p.ownerAttackRef ?? undefined;
 
-      if (p.ptype === 0) {
-        // Aimed Dart
+      if (p.ptype === 0 || p.ptype === 4) {
+        if (p.homingStrength > 0) {
+          const tIdx = findBestAutonomousTarget(this.nodes, p.x, p.y, 320, MAX_NODES);
+          if (tIdx >= 0) {
+            const spd = Math.hypot(p.vx, p.vy) || 350;
+            const desiredAng = Math.atan2(this.nodes[tIdx].y - p.y, this.nodes[tIdx].x - p.x);
+            const currAng = Math.atan2(p.vy, p.vx);
+            const blended = lerpAngle(currAng, desiredAng, Math.min(1, simDt * 5.2 * p.homingStrength));
+            p.vx = Math.cos(blended) * spd;
+            p.vy = Math.sin(blended) * spd;
+          }
+        }
         p.x += p.vx * simDt;
         p.y += p.vy * simDt;
         p.rotation = Math.atan2(p.vy, p.vx);
@@ -2085,7 +2655,13 @@ export class SignalBreacherEngine {
           }
         }
 
-        if (this.interceptEnemyBoltsInCircle(p.x, p.y, p.radius + 6) > 0) {
+        const hitRadius = p.ptype === 4 ? 14 : p.radius;
+        if (this.interceptEnemyBoltsInCircle(p.x, p.y, hitRadius + 6) > 0) {
+          if (p.ptype === 4) {
+            this.detonateMortarShell(p);
+            p.active = false;
+            continue;
+          }
           if (p.pierceLeft > 0) p.pierceLeft--;
           else {
             p.active = false;
@@ -2096,10 +2672,18 @@ export class SignalBreacherEngine {
         for (let nIdx = 0; nIdx < MAX_NODES; nIdx++) {
           const node = this.nodes[nIdx];
           if (!node.active || node.dissolving) continue;
-          if (Math.hypot(node.x - p.x, node.y - p.y) <= p.radius + node.radius) {
+          const dx = node.x - p.x;
+          const dy = node.y - p.y;
+          const touchR = hitRadius + node.radius;
+          if (dx * dx + dy * dy <= touchR * touchR) {
+            if (p.ptype === 4) {
+              this.detonateMortarShell(p);
+              p.active = false;
+              break;
+            }
             this.applyDamageToNode(nIdx, p.damage, {
               payload: p.payload,
-              ignoreArmor: owner?.modifiers.includes('mod_pierce'),
+              ignoreArmor: p.ignoreArmor,
               detonateOnKill: p.detonateOnKill,
               ownerAttack: owner,
               allowChainMod: true,
@@ -2116,10 +2700,14 @@ export class SignalBreacherEngine {
         // Armed Proximity Mine (arms after 0.25s)
         if (p.age < 0.25) continue;
         let triggered = false;
+        const trigR = p.radius * 0.55;
         for (let nIdx = 0; nIdx < MAX_NODES; nIdx++) {
           const node = this.nodes[nIdx];
           if (!node.active || node.dissolving) continue;
-          if (Math.hypot(node.x - p.x, node.y - p.y) <= p.radius * 0.55 + node.radius) {
+          const dx = node.x - p.x;
+          const dy = node.y - p.y;
+          const rSum = trigR + node.radius;
+          if (dx * dx + dy * dy <= rSum * rSum) {
             triggered = true;
             break;
           }
@@ -2131,9 +2719,13 @@ export class SignalBreacherEngine {
           for (let nIdx = 0; nIdx < MAX_NODES; nIdx++) {
             const node = this.nodes[nIdx];
             if (!node.active || node.dissolving) continue;
-            if (Math.hypot(node.x - p.x, node.y - p.y) <= p.radius + node.radius) {
+            const dx = node.x - p.x;
+            const dy = node.y - p.y;
+            const rSum = p.radius + node.radius;
+            if (dx * dx + dy * dy <= rSum * rSum) {
               this.applyDamageToNode(nIdx, p.damage, {
                 payload: p.payload,
+                ignoreArmor: p.ignoreArmor,
                 detonateOnKill: p.detonateOnKill,
                 ownerAttack: owner,
               });
@@ -2151,7 +2743,10 @@ export class SignalBreacherEngine {
           p.active = false;
           continue;
         }
-        if (Math.hypot(p.x - CORE_X, p.y - CORE_Y) <= CORE_RADIUS + p.radius * 0.7) {
+        const dx = p.x - CORE_X;
+        const dy = p.y - CORE_Y;
+        const cSum = CORE_RADIUS + p.radius * 0.7;
+        if (dx * dx + dy * dy <= cSum * cSum) {
           p.active = false;
           this.applyCoreDamage(p.damage, 'Void Plasma Bolt struck AEGIS-9 Core', false);
           if (this.phase !== RunPhase.ActiveRun) return;
@@ -2160,12 +2755,36 @@ export class SignalBreacherEngine {
     }
   }
 
+  private detonateMortarShell(p: ProjectileSlot): void {
+    const owner = p.ownerAttackRef ?? undefined;
+    this.spawnShockwave(p.x, p.y, 12, p.radius, 4, 0.28, p.r, p.g, p.b);
+    this.interceptEnemyBoltsInCircle(p.x, p.y, p.radius);
+    for (let i = 0; i < MAX_NODES; i++) {
+      const node = this.nodes[i];
+      if (!node.active || node.dissolving) continue;
+      const dx = node.x - p.x;
+      const dy = node.y - p.y;
+      const rSum = p.radius + node.radius;
+      if (dx * dx + dy * dy <= rSum * rSum) {
+        this.applyDamageToNode(i, p.damage, {
+          payload: p.payload,
+          ignoreArmor: p.ignoreArmor,
+          isShatterHit: true,
+          isAutonomousHit: true,
+          detonateOnKill: p.detonateOnKill,
+          ownerAttack: owner,
+        });
+      }
+    }
+  }
+
   // ---------------- XP, Choices & Fusion ----------------
 
   private awardXp(rawXp: number, sourceLabel: string): void {
     const salvageLvl = this.getPassiveLevel('pas_salvage_magnet');
-    const xpMult = 1 + 0.25 * salvageLvl;
-    this.runXp += Math.round(rawXp * xpMult);
+    const modeXpMult = this.runConfig.mode === 'free_roam' ? this.runConfig.xpGainMult : 1;
+    const xpMult = (1 + 0.25 * salvageLvl) * modeXpMult;
+    this.runXp += Math.max(1, Math.round(rawXp * xpMult));
 
     if (this.runXp >= this.xpToNext && this.pendingChoice === null) {
       this.runXp -= this.xpToNext;
@@ -2184,9 +2803,39 @@ export class SignalBreacherEngine {
   private generateChoiceOffers(excludeTitles?: ReadonlySet<string>): RunChoiceOffer[] {
     const candidates: RunChoiceOffer[] = [];
     const ownedDefIds = new Set(this.activeAttacks.map((a) => a.definitionId));
-    const hasFreeSlot = this.activeAttacks.length < this.currentOperator.maxActiveSlots;
+    const maxSlots = this.getEffectiveMaxActiveSlots();
+    const maxPassives = this.getEffectiveMaxPassiveSlots();
+    const maxTurrets = this.getEffectiveMaxTurrets();
+    const maxEffects = this.getEffectiveMaxEffectsPerWeapon();
+    const hasFreeSlot = this.activeAttacks.length < maxSlots;
 
-    // 1. New unlocked attacks (not already owned)
+    // 1. Dynamic Procedural Blueprint Rolls (unique Chassis x Delivery x Payload x Mutation)
+    const allowedMods = MODIFIER_DEFINITIONS.filter((m) =>
+      this.research.unlockedModifierIds.has(m.id)
+    ).map((m) => m.id);
+    for (let r = 0; r < 2; r++) {
+      const roll = generateProceduralWeaponRoll(
+        () => this.nextRng(),
+        this.proceduralRollSeq++,
+        STATUS_PAYLOAD_TYPES,
+        allowedMods
+      );
+      candidates.push({
+        offerId: `off_${this.offerSeq++}`,
+        kind: 'new_attack',
+        title: `Synthesize ${roll.name}`,
+        subtitle: `PROCEDURAL · ${roll.delivery.toUpperCase()}`,
+        pros: roll.description,
+        tradeOff: hasFreeSlot
+          ? roll.weakness
+          : `Loadout full (${this.activeAttacks.length}/${maxSlots}): replace or fuse a slot.`,
+        accentHex: roll.colorHex,
+        proceduralRoll: roll,
+        requiresReplacement: !hasFreeSlot,
+      });
+    }
+
+    // 2. Classic curated attacks not yet owned
     for (const def of ATTACK_DEFINITIONS) {
       if (!this.research.unlockedAttackIds.has(def.id)) continue;
       if (ownedDefIds.has(def.id)) continue;
@@ -2198,43 +2847,63 @@ export class SignalBreacherEngine {
         pros: def.strength,
         tradeOff: hasFreeSlot
           ? def.weakness
-          : `Loadout full (${this.activeAttacks.length}/${this.currentOperator.maxActiveSlots}): requires replacing or fusing a slot.`,
+          : `Loadout full (${this.activeAttacks.length}/${maxSlots}): requires replacing or fusing a slot.`,
         accentHex: def.colorHex,
         attackDefId: def.id,
         requiresReplacement: !hasFreeSlot,
       });
     }
 
-    // 2. Upgrade existing attacks
+    // 3. Upgrade Companion Auto-Turrets & Pylons
+    if (this.companion) {
+      const comp = this.companion;
+      const nextCount =
+        comp.level % 2 === 1
+          ? Math.min(Math.max(maxTurrets, OPERATOR_COMPANIONS[comp.id].maxCount), comp.count + 1)
+          : comp.count;
+      candidates.push({
+        offerId: `off_${this.offerSeq++}`,
+        kind: 'upgrade_companion',
+        title: `Upgrade ${comp.name} (Lv ${comp.level + 1})`,
+        subtitle: `AUTO-CITADEL · ${nextCount} ACTIVE UNITS`,
+        pros: `${comp.description} (+24% DMG, -8% CD${nextCount > comp.count ? ', +1 Autonomous Unit' : ''}).`,
+        tradeOff: 'Improves idle/autonomous output without upgrading cursor burst directly.',
+        accentHex: comp.colorHex,
+      });
+    }
+
+    // 4. Upgrade existing attacks
     for (const inst of this.activeAttacks) {
       candidates.push({
         offerId: `off_${this.offerSeq++}`,
         kind: 'upgrade_attack',
         title: `Upgrade ${inst.name} (Lv ${inst.level + 1})`,
         subtitle: `${inst.delivery.toUpperCase()} · +24% DMG · -7% CD`,
-        pros: `Raises base damage (${inst.damage} → ${Math.round(inst.damage * 1.24 + 2)}) and reach.`,
+        pros: `Raises base damage (${inst.damage} → ${Math.round(inst.damage * 1.24 + 2)}) and boosts Lv2+ Fusion inheritance.`,
         tradeOff: 'Improves existing slot instead of adding new coverage.',
         accentHex: inst.colorHex,
         targetInstanceId: inst.instanceId,
       });
     }
 
-    // 3. Payload infusions onto kinetic or replaceable attacks
-    const statuses: StatusPayloadType[] = ['shock', 'freeze', 'fire', 'corruption'];
+    // 5. Stackable Payload Infusions (stacks alongside existing effects up to maxEffects)
     for (const inst of this.activeAttacks) {
-      for (const st of statuses) {
-        if (inst.payload === st) continue;
+      if (inst.payloads.length + inst.modifiers.length >= maxEffects) continue;
+      for (const st of STATUS_PAYLOAD_TYPES) {
+        if (inst.payloads.includes(st)) continue;
         const rule = PAYLOAD_RULES[st];
         candidates.push({
           offerId: `off_${this.offerSeq++}`,
           kind: 'apply_payload',
-          title: `Infuse ${inst.name}: ${rule.name}`,
-          subtitle: `PAYLOAD OVERRIDE → ${rule.name.toUpperCase()}`,
+          title: `Stack ${rule.name} → ${inst.name}`,
+          subtitle: `PAYLOAD STACK (${inst.payloads.length + inst.modifiers.length + 1}/${
+            maxEffects >= 99 ? '∞' : maxEffects
+          })`,
           pros: rule.summary,
           tradeOff:
-            inst.payload !== 'kinetic'
-              ? `Replaces current ${inst.payload} payload on ${inst.name}.`
-              : `Uses your level-up choice on status utility instead of raw burst.`,
+            inst.payloads.length > 0
+              ? `Stacks cleanly alongside ${inst.payloads.join(' + ')} on hit.`
+              : `Uses your draft pick for elemental status synthesis.`,
           accentHex: rule.colorHex,
           targetInstanceId: inst.instanceId,
           payload: st,
@@ -2242,9 +2911,9 @@ export class SignalBreacherEngine {
       }
     }
 
-    // 4. Behavior modifiers onto compatible owned attacks
+    // 6. Stackable Behavior Mutations onto compatible owned attacks
     for (const inst of this.activeAttacks) {
-      if (inst.modifiers.length >= 3) continue;
+      if (inst.payloads.length + inst.modifiers.length >= maxEffects) continue;
       for (const mod of MODIFIER_DEFINITIONS) {
         if (!this.research.unlockedModifierIds.has(mod.id)) continue;
         if (!mod.compatibleDeliveries.includes(inst.delivery)) continue;
@@ -2253,7 +2922,9 @@ export class SignalBreacherEngine {
           offerId: `off_${this.offerSeq++}`,
           kind: 'apply_modifier',
           title: `${mod.name} → ${inst.name}`,
-          subtitle: `MODIFIER (${inst.modifiers.length}/3)`,
+          subtitle: `EFFECT STACK (${inst.payloads.length + inst.modifiers.length + 1}/${
+            maxEffects >= 99 ? '∞' : maxEffects
+          })`,
           pros: mod.description,
           tradeOff: mod.tradeOff,
           accentHex: '#38BDF8',
@@ -2263,8 +2934,8 @@ export class SignalBreacherEngine {
       }
     }
 
-    // 5. Passives respecting maxPassiveSlots
-    const canAddPassive = this.passives.length < this.currentOperator.maxPassiveSlots;
+    // 7. Passives respecting effective maxPassiveSlots
+    const canAddPassive = this.passives.length < maxPassives;
     for (const pDef of PASSIVE_DEFINITIONS) {
       const existing = this.passives.find((p) => p.id === pDef.id);
       if (existing) {
@@ -2285,7 +2956,7 @@ export class SignalBreacherEngine {
           offerId: `off_${this.offerSeq++}`,
           kind: 'passive',
           title: `Equip ${pDef.name}`,
-          subtitle: `PASSIVE SLOT (${this.passives.length + 1}/${this.currentOperator.maxPassiveSlots})`,
+          subtitle: `PASSIVE SLOT (${this.passives.length + 1}/${maxPassives})`,
           pros: pDef.description,
           tradeOff: pDef.tradeOff,
           accentHex: '#10B981',
@@ -2306,7 +2977,6 @@ export class SignalBreacherEngine {
     const usedTitles = new Set<string>(excludeTitles);
     const usedKinds = new Set<string>();
 
-    // Prefer diverse offer categories first
     for (const c of candidates) {
       if (picked.length >= 3) break;
       if (usedTitles.has(c.title)) continue;
@@ -2323,7 +2993,6 @@ export class SignalBreacherEngine {
       usedTitles.add(c.title);
     }
 
-    // Fallback emergency utility if candidate pool ever shrinks below 3
     while (picked.length < 3) {
       picked.push({
         offerId: `off_${this.offerSeq++}`,
@@ -2346,12 +3015,27 @@ export class SignalBreacherEngine {
     if (!this.pendingChoice) return { ok: false, error: 'No pending level-up choice.' };
     const offer = this.pendingChoice.offers.find((o) => o.offerId === offerId);
     if (!offer) return { ok: false, error: 'Invalid offerId.' };
+    const maxSlots = this.getEffectiveMaxActiveSlots();
+    const maxEffects = this.getEffectiveMaxEffectsPerWeapon();
 
-    if (offer.kind === 'new_attack' && offer.attackDefId) {
-      const def = ATTACK_DEFINITION_MAP.get(offer.attackDefId);
-      if (!def) return { ok: false, error: 'Unknown attack definition.' };
+    if (offer.kind === 'new_attack' && (offer.attackDefId || offer.proceduralRoll)) {
+      const createInst = (): AttackInstance | null => {
+        if (offer.proceduralRoll) {
+          const inst = createProceduralAttackInstance(
+            offer.proceduralRoll,
+            `atk_${this.nextInstanceSeq++}`
+          );
+          this.recordCodexDiscovery('attacks', inst.definitionId, inst.name);
+          return inst;
+        }
+        const def = offer.attackDefId ? ATTACK_DEFINITION_MAP.get(offer.attackDefId) : undefined;
+        if (!def) return null;
+        const inst = createAttackInstance(def.id, `atk_${this.nextInstanceSeq++}`);
+        this.recordCodexDiscovery('attacks', def.id, def.name);
+        return inst;
+      };
 
-      if (this.activeAttacks.length >= this.currentOperator.maxActiveSlots) {
+      if (this.activeAttacks.length >= maxSlots) {
         if (
           typeof replaceSlotIndex !== 'number' ||
           replaceSlotIndex < 0 ||
@@ -2360,14 +3044,16 @@ export class SignalBreacherEngine {
           this.pendingReplacementOffer = offer;
           return { ok: false, needsReplacement: true };
         }
-        const newInst = createAttackInstance(def.id, `atk_${this.nextInstanceSeq++}`);
-        this.activeAttacks[replaceSlotIndex] = newInst;
-        this.recordCodexDiscovery('attacks', def.id, def.name);
+        const built = createInst();
+        if (!built) return { ok: false, error: 'Unknown attack definition.' };
+        this.activeAttacks[replaceSlotIndex] = built;
       } else {
-        const newInst = createAttackInstance(def.id, `atk_${this.nextInstanceSeq++}`);
-        this.activeAttacks.push(newInst);
-        this.recordCodexDiscovery('attacks', def.id, def.name);
+        const built = createInst();
+        if (!built) return { ok: false, error: 'Unknown attack definition.' };
+        this.activeAttacks.push(built);
       }
+    } else if (offer.kind === 'upgrade_companion' && this.companion) {
+      upgradeCompanionInstance(this.companion, this.getEffectiveMaxTurrets());
     } else if (offer.kind === 'upgrade_attack' && offer.targetInstanceId) {
       const target = this.activeAttacks.find((a) => a.instanceId === offer.targetInstanceId);
       if (!target) return { ok: false, error: 'Target attack slot missing.' };
@@ -2375,18 +3061,18 @@ export class SignalBreacherEngine {
     } else if (offer.kind === 'apply_payload' && offer.targetInstanceId && offer.payload) {
       const target = this.activeAttacks.find((a) => a.instanceId === offer.targetInstanceId);
       if (!target) return { ok: false, error: 'Target attack slot missing.' };
-      applyPayloadToAttack(target, offer.payload);
+      applyPayloadToAttack(target, offer.payload, maxEffects);
     } else if (offer.kind === 'apply_modifier' && offer.targetInstanceId && offer.modifierId) {
       const target = this.activeAttacks.find((a) => a.instanceId === offer.targetInstanceId);
       if (!target) return { ok: false, error: 'Target attack slot missing.' };
-      applyModifierToAttack(target, offer.modifierId);
+      applyModifierToAttack(target, offer.modifierId, maxEffects);
     } else if (offer.kind === 'passive' && offer.passiveId) {
       const pDef = PASSIVE_DEFINITION_MAP.get(offer.passiveId);
       if (!pDef) return { ok: false, error: 'Unknown passive.' };
       const existing = this.passives.find((p) => p.id === pDef.id);
       if (existing) {
         existing.level = Math.min(existing.maxLevel, existing.level + 1);
-      } else if (this.passives.length < this.currentOperator.maxPassiveSlots) {
+      } else if (this.passives.length < this.getEffectiveMaxPassiveSlots()) {
         this.passives.push({
           id: pDef.id,
           name: pDef.name,
@@ -2447,12 +3133,17 @@ export class SignalBreacherEngine {
 
     const atkA = this.activeAttacks[idxA];
     const atkB = this.activeAttacks[idxB];
+    const allowReFusion =
+      this.runConfig.mode === 'free_roam' && this.runConfig.allowFusedReFusion;
     const res = fuseAttackInstances(
       atkA,
       atkB,
       `atk_${this.nextInstanceSeq++}`,
-      this.currentOperator.minFusionLevel,
-      this.research.unlockedRecipeIds
+      this.getEffectiveMinFusionLevel(),
+      this.research.unlockedRecipeIds,
+      this.getEffectiveMaxEffectsPerWeapon(),
+      this.currentOperator.fusedDamageMult,
+      allowReFusion
     );
     if (!res.ok) {
       return { ok: false, reason: res.reason };
@@ -2484,7 +3175,7 @@ export class SignalBreacherEngine {
     // If a pending replacement offer existed, refresh its replacement flag
     if (
       this.pendingReplacementOffer &&
-      this.activeAttacks.length < this.currentOperator.maxActiveSlots
+      this.activeAttacks.length < this.getEffectiveMaxActiveSlots()
     ) {
       const offerId = this.pendingReplacementOffer.offerId;
       this.pendingReplacementOffer = null;
@@ -2517,7 +3208,9 @@ export class SignalBreacherEngine {
     if (outcome === 'VICTORY') {
       const bossBounty = this.overdriveEnabled ? 90 : 60;
       banked += this.atRiskShardsThisRun + bossBounty;
-      this.victories += 1;
+      if (this.runConfig.mode === 'standard') {
+        this.victories += 1;
+      }
       this.pushAudioEvent({ type: 'victory' });
     } else if (outcome === 'EXTRACTION') {
       const bonus = this.research.extractionBonusUnlocked
@@ -2534,13 +3227,20 @@ export class SignalBreacherEngine {
     }
 
     this.walletShards += banked;
-    this.bestNodesCleared = Math.max(this.bestNodesCleared, this.nodesClearedThisRun);
-    this.bestShardsInRun = Math.max(this.bestShardsInRun, banked);
+    if (this.runConfig.mode === 'standard') {
+      this.bestNodesCleared = Math.max(this.bestNodesCleared, this.nodesClearedThisRun);
+      this.bestShardsInRun = Math.max(this.bestShardsInRun, banked);
+    }
+
+    const reachedStage =
+      this.runConfig.mode === 'free_roam'
+        ? this.endlessStageNumber
+        : ENCOUNTER_STAGES[this.stageIndex].stage;
 
     this.lastRunSummary = {
       runNumber: this.runNumber,
       outcome,
-      stageReached: ENCOUNTER_STAGES[this.stageIndex].stage,
+      stageReached: reachedStage,
       operatorId: this.currentOperator.id,
       operatorName: this.currentOperator.name,
       overdriveEnabled: this.overdriveEnabled,
@@ -2565,7 +3265,7 @@ export class SignalBreacherEngine {
       debriefComms: pickRunDebriefComms({
         operatorId: this.currentOperator.id,
         outcome,
-        stageReached: ENCOUNTER_STAGES[this.stageIndex].stage,
+        stageReached: Math.min(6, reachedStage),
         locale: this.locale,
       }),
     };
@@ -2649,11 +3349,35 @@ export class SignalBreacherEngine {
       }
     }
 
-    // Encounter Director progression
+    // Encounter Director progression (supports both Standard 1..6 and Endless Free Roam 7+)
     const currentStage = ENCOUNTER_STAGES[this.stageIndex];
     this.stageTimerSec = Math.max(0, this.stageTimerSec - simDt);
 
-    if (!currentStage.isBossStage && this.stageTimerSec <= 0) {
+    if (this.runConfig.mode === 'free_roam') {
+      this.endlessCheckpointSec -= simDt;
+      if (this.endlessCheckpointSec <= 0) {
+        this.endlessCheckpointSec = 60;
+        this.endlessStageNumber += 1;
+        this.stageIndex = Math.min(ENCOUNTER_STAGES.length - 1, this.stageIndex + 1);
+        this.stageTimerSec = 60;
+        this.extractionWindowSec = 16;
+        if (this.atRiskShardsThisRun > 0) {
+          this.bankedShardsThisRun += this.atRiskShardsThisRun;
+          this.atRiskShardsThisRun = 0;
+        }
+        this.spawnFloatingText(
+          CORE_X,
+          CORE_Y - 48,
+          `ENDLESS SECTOR ${this.endlessStageNumber} · SHARDS BANKED`,
+          '#34D399'
+        );
+        if (this.endlessStageNumber % 3 === 0) {
+          this.spawnBossNullifier();
+        } else if (this.endlessStageNumber % 2 === 0) {
+          this.spawnEliteWithEscort('elite_vortex');
+        }
+      }
+    } else if (!currentStage.isBossStage && this.stageTimerSec <= 0) {
       if (this.stageIndex < ENCOUNTER_STAGES.length - 1) {
         this.stageIndex += 1;
         const nextStage = ENCOUNTER_STAGES[this.stageIndex];
@@ -2685,32 +3409,52 @@ export class SignalBreacherEngine {
     }
 
     // Staggered squadron wave arrivals & spaced squadron director
+    const spawnDensityMult =
+      this.runConfig.mode === 'free_roam' ? this.runConfig.enemySpawnMult : 1;
+    const capLimit = Math.min(
+      MAX_NODES - 4,
+      Math.round(currentStage.maxConcurrent * spawnDensityMult)
+    );
     stepPendingSquadSpawns(
       this.pendingSpawns,
       simDt,
-      () => this.countLivingNodes() < currentStage.maxConcurrent + 4,
+      () => this.countLivingNodes() < capLimit + 4,
       (item) => {
         this.spawnSquadronMember(item);
       }
     );
 
-    const spawnInterval = this.overdriveEnabled
-      ? currentStage.spawnIntervalSec * 0.85
-      : currentStage.spawnIntervalSec;
+    const spawnInterval = Math.max(
+      1.1,
+      (this.overdriveEnabled ? currentStage.spawnIntervalSec * 0.85 : currentStage.spawnIntervalSec) /
+        spawnDensityMult
+    );
     this.spawnTimer += simDt;
     while (this.spawnTimer >= spawnInterval) {
       this.spawnTimer -= spawnInterval;
-      if (this.countLivingNodes() < currentStage.maxConcurrent) {
+      if (this.countLivingNodes() < capLimit) {
         this.spawnSquadronWave(currentStage.stage);
       }
+    }
+
+    // Telemetry Paint sweep on cursor presence
+    const newlyPainted = applyTelemetryPaintSweep(
+      this.nodes,
+      this.cursorX,
+      this.cursorY,
+      this.getEffectiveScannerRadius(),
+      MAX_NODES
+    );
+    if (newlyPainted > 0) {
+      this.pushAudioEvent({ type: 'paint_lock' });
     }
 
     // Step enemy AI, status DoTs, Core collisions, Corruptor tethers, and Boss phases
     this.stepActiveEnemies(simDt);
     if (this.phase !== RunPhase.ActiveRun) return;
 
-    // Step modular attacks & projectiles
-    this.stepAttacks(simDt);
+    // Step companions, turrets, modular attacks & projectiles
+    this.stepCompanionsAndTurrets(simDt);
     this.stepProjectiles(simDt);
     if (this.phase !== RunPhase.ActiveRun) return;
 
@@ -2774,9 +3518,14 @@ export class SignalBreacherEngine {
         node.rotation += node.rotSpeed * simDt;
       }
 
-      // Update status timers & DoTs
+      // Update status & Telemetry Paint timers
+      if (node.paintTimer > 0) node.paintTimer = Math.max(0, node.paintTimer - simDt);
       if (node.shockTimer > 0) node.shockTimer = Math.max(0, node.shockTimer - simDt);
       if (node.freezeTimer > 0) node.freezeTimer = Math.max(0, node.freezeTimer - simDt);
+      if (node.leechTimer > 0) {
+        node.leechTimer = Math.max(0, node.leechTimer - simDt);
+        if (node.leechTimer <= 0) node.leechStacks = 0;
+      }
       if (node.bossShockIcd > 0) node.bossShockIcd = Math.max(0, node.bossShockIcd - simDt);
 
       if (node.fireTimer > 0) {
@@ -3018,6 +3767,8 @@ export class SignalBreacherEngine {
       this.nodeSoA.frozen[nCount] = node.freezeTimer > 0 ? 1 : 0;
       this.nodeSoA.burning[nCount] = node.fireTimer > 0 ? 1 : 0;
       this.nodeSoA.corrupted[nCount] = node.corruptionTimer > 0 ? 1 : 0;
+      this.nodeSoA.leeched[nCount] = node.leechTimer > 0 ? 1 : 0;
+      this.nodeSoA.painted[nCount] = node.paintTimer > 0 ? 1 : 0;
       this.nodeSoA.isElite[nCount] = node.isElite ? 1 : 0;
       this.nodeSoA.isBoss[nCount] = node.isBoss ? 1 : 0;
 
@@ -3071,6 +3822,8 @@ export class SignalBreacherEngine {
       this.nodeSoA.frozen[nCount] = 0;
       this.nodeSoA.burning[nCount] = 0;
       this.nodeSoA.corrupted[nCount] = 0;
+      this.nodeSoA.leeched[nCount] = 0;
+      this.nodeSoA.painted[nCount] = 0;
       this.nodeSoA.isElite[nCount] = 0;
       this.nodeSoA.isBoss[nCount] = 0;
       if (this.coreFlashTimer > 0) {
@@ -3113,6 +3866,7 @@ export class SignalBreacherEngine {
     }
     this.projectileSoA.count = pCount;
     this.effects.fillRenderViews();
+    stepAndFillBeams(this.beams, this.beamSoA, 0.016);
 
     // Drones SoA positions & facing angles
     if (this.phase === RunPhase.ActiveRun) {
@@ -3203,10 +3957,15 @@ export class SignalBreacherEngine {
       runXp: this.runXp,
       xpToNext: this.xpToNext,
       stageIndex: this.stageIndex,
-      stageNumber: stage.stage,
-      stageTitle: stage.title,
+      stageNumber:
+        this.runConfig.mode === 'free_roam' ? this.endlessStageNumber : stage.stage,
+      stageTitle:
+        this.runConfig.mode === 'free_roam'
+          ? `Sector ${String(this.endlessStageNumber).padStart(2, '0')} · Endless Roam`
+          : stage.title,
       stageSubtitle: stage.subtitle,
-      stageTimeRemainingSec: this.stageTimerSec,
+      stageTimeRemainingSec:
+        this.runConfig.mode === 'free_roam' ? this.endlessCheckpointSec : this.stageTimerSec,
       bossActive,
       bossHp,
       bossMaxHp,
@@ -3229,12 +3988,20 @@ export class SignalBreacherEngine {
       overclockHoldActive: this.overclockHoldActive,
       activeAttacks: this.activeAttacks.map((a) => ({
         ...a,
+        payloads: [...a.payloads],
         modifiers: [...a.modifiers],
       })),
-      maxActiveSlots: this.currentOperator.maxActiveSlots,
+      maxActiveSlots: this.getEffectiveMaxActiveSlots(),
       passives: this.passives.map((p) => ({ ...p })),
-      maxPassiveSlots: this.currentOperator.maxPassiveSlots,
-      minFusionLevel: this.currentOperator.minFusionLevel,
+      maxPassiveSlots: this.getEffectiveMaxPassiveSlots(),
+      maxTurrets: this.getEffectiveMaxTurrets(),
+      maxEffectsPerWeapon: this.getEffectiveMaxEffectsPerWeapon(),
+      minFusionLevel: this.getEffectiveMinFusionLevel(),
+      allowFusedReFusion:
+        this.runConfig.mode === 'free_roam' && this.runConfig.allowFusedReFusion,
+      companion: this.companion ? { ...this.companion, payloads: [...this.companion.payloads] } : null,
+      gameMode: this.runConfig.mode,
+      paintedKillsThisRun: this.paintedKillsThisRun,
       pendingChoice: this.pendingChoice
         ? {
             ...this.pendingChoice,
@@ -3259,7 +4026,10 @@ export class SignalBreacherEngine {
             bossActive,
             fusionReady:
               this.activeAttacks.filter(
-                (a) => !a.isFused && a.level >= this.currentOperator.minFusionLevel
+                (a) =>
+                  (this.runConfig.mode === 'free_roam' && this.runConfig.allowFusedReFusion
+                    ? true
+                    : !a.isFused) && a.level >= this.getEffectiveMinFusionLevel()
               ).length >= 2,
             locale: this.locale,
           })

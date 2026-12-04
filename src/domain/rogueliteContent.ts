@@ -1,5 +1,12 @@
 // Pure TypeScript Roguelite Content & Fusion Rules (0 DOM / 0 Canvas / 0 React imports)
 
+import type {
+  ProceduralDeliveryId,
+  ProceduralModifierId,
+  ProceduralPayloadId,
+  WeaponVisualRecipe,
+} from './proceduralWeapons';
+
 export const DEFAULT_MAX_ACTIVE_SLOTS = 4;
 export const DEFAULT_MAX_PASSIVE_SLOTS = 2;
 
@@ -7,26 +14,45 @@ export function xpForLevel(level: number): number {
   return Math.round(28 * Math.pow(1.32, Math.max(0, level - 1)));
 }
 
-export type DeliveryType =
-  | 'pulse'
-  | 'chain'
-  | 'nova'
-  | 'drone'
-  | 'projectile'
-  | 'mine'
-  | 'aura';
-
-export type PayloadType = 'kinetic' | 'shock' | 'freeze' | 'fire' | 'corruption';
-
+export type DeliveryType = ProceduralDeliveryId;
+export type PayloadType = ProceduralPayloadId;
 export type StatusPayloadType = Exclude<PayloadType, 'kinetic'>;
+export type ModifierId = ProceduralModifierId;
+export type OperatorCompanionId =
+  | 'turret_bastion'
+  | 'pylon_vex'
+  | 'harvester_kara'
+  | 'sentry_zero';
 
-export type ModifierId =
-  | 'mod_chain'
-  | 'mod_pierce'
-  | 'mod_split'
-  | 'mod_orbit'
-  | 'mod_ricochet'
-  | 'mod_detonate';
+export interface OperatorCompanionDef {
+  id: OperatorCompanionId;
+  name: string;
+  description: string;
+  kindNum: 0 | 1 | 2 | 3; // 0 turret, 1 pylon, 2 harvester, 3 thermal sentry
+  delivery: DeliveryType;
+  basePayload: PayloadType;
+  baseCount: number;
+  maxCount: number;
+  baseDamage: number;
+  cooldownSec: number;
+  radius: number;
+  colorHex: string;
+}
+
+export interface CompanionInstance {
+  id: OperatorCompanionId;
+  name: string;
+  description: string;
+  kindNum: 0 | 1 | 2 | 3;
+  delivery: DeliveryType;
+  payloads: StatusPayloadType[];
+  level: number;
+  count: number;
+  damage: number;
+  cooldownSec: number;
+  radius: number;
+  colorHex: string;
+}
 
 export type AttackTag =
   | 'cursor'
@@ -55,6 +81,7 @@ export interface AttackDefinition {
   projectileCount: number;
   projectileSpeed: number;
   droneCount: number;
+  turretCount?: number;
   unlockedByDefault: boolean;
   researchNodeId?: string;
   tags: AttackTag[];
@@ -68,8 +95,10 @@ export interface AttackInstance {
   description: string;
   delivery: DeliveryType;
   payload: PayloadType;
+  payloads: StatusPayloadType[];
   modifiers: ModifierId[];
   level: number;
+  fusionTier: number;
   damage: number;
   cooldownSec: number;
   cooldownTimer: number;
@@ -78,11 +107,13 @@ export interface AttackInstance {
   projectileCount: number;
   projectileSpeed: number;
   droneCount: number;
+  turretCount: number;
   isFused: boolean;
   fusedFromIds?: [string, string];
   fusionRecipeId?: string;
   tradeOffNote?: string;
   colorHex: string;
+  visualRecipe?: WeaponVisualRecipe;
   totalDamageDealt: number;
 }
 
@@ -160,6 +191,9 @@ export interface OperatorDefinition {
   droneAndMineRadiusMult: number;
   shardHealChance: number;
   shockRefundSec: number;
+  bonusEffectStackCapacity: number;
+  fusedDamageMult: number;
+  companionId: OperatorCompanionId;
   unlockedByDefault: boolean;
   researchNodeId?: string;
   accentHex: string;
@@ -215,6 +249,80 @@ export const PAYLOAD_RULES: Record<
     maxStacks: 5,
     summary: 'Shreds 1 flat Armor per stack + 3 DPS/stack; spreads half stacks within 85px on death.',
     colorHex: '#C084FC',
+  },
+  void_leech: {
+    name: 'Void Leech',
+    durationSec: 3.0,
+    maxStacks: 3,
+    summary: 'Siphons enemy vitality; every 4 Leeched kills restores +1 Core Integrity & +0.6s Core shield.',
+    colorHex: '#F472B6',
+  },
+};
+
+export const STATUS_PAYLOAD_TYPES: readonly StatusPayloadType[] = [
+  'shock',
+  'freeze',
+  'fire',
+  'corruption',
+  'void_leech',
+];
+
+export const OPERATOR_COMPANIONS: Record<OperatorCompanionId, OperatorCompanionDef> = {
+  turret_bastion: {
+    id: 'turret_bastion',
+    name: 'Citadel Sentry Turret',
+    description: 'Rotary defense turrets anchoring AEGIS-9 perimeter; prioritize Painted targets.',
+    kindNum: 0,
+    delivery: 'turret_volley',
+    basePayload: 'kinetic',
+    baseCount: 2,
+    maxCount: 6,
+    baseDamage: 11,
+    cooldownSec: 0.56,
+    radius: 16,
+    colorHex: '#10B981',
+  },
+  pylon_vex: {
+    id: 'pylon_vex',
+    name: 'Arc Coil Pylon',
+    description: 'High-voltage perimeter pylons discharging Shock chains and shaving Overclock CD.',
+    kindNum: 1,
+    delivery: 'chain',
+    basePayload: 'shock',
+    baseCount: 1,
+    maxCount: 4,
+    baseDamage: 10,
+    cooldownSec: 0.68,
+    radius: 170,
+    colorHex: '#22D3EE',
+  },
+  harvester_kara: {
+    id: 'harvester_kara',
+    name: 'Salvage Harvester Seeker',
+    description: 'Autonomous seekers blasting nearby threats while vacuuming outer Shards when idle.',
+    kindNum: 2,
+    delivery: 'drone',
+    basePayload: 'void_leech',
+    baseCount: 2,
+    maxCount: 5,
+    baseDamage: 9,
+    cooldownSec: 0.54,
+    radius: 44,
+    colorHex: '#F59E0B',
+  },
+  sentry_zero: {
+    id: 'sentry_zero',
+    name: 'Thermal Beam Sentry',
+    description: 'Twin high-heat emitters slicing lanes toward approaching hordes and Painted elites.',
+    kindNum: 3,
+    delivery: 'beam_sweep',
+    basePayload: 'fire',
+    baseCount: 1,
+    maxCount: 4,
+    baseDamage: 16,
+    cooldownSec: 0.78,
+    radius: 245,
+    colorHex: '#F43F5E',
   },
 };
 
@@ -393,7 +501,14 @@ export const MODIFIER_DEFINITIONS: readonly ModifierDefinition[] = [
     name: 'Arc Coupler',
     description: 'Adds +1 secondary lightning jump (120px, 45% dmg) on hit.',
     tradeOff: '+12% attack cooldown.',
-    compatibleDeliveries: ['pulse', 'chain', 'projectile', 'drone'],
+    compatibleDeliveries: [
+      'pulse',
+      'chain',
+      'projectile',
+      'drone',
+      'turret_volley',
+      'beam_sweep',
+    ],
     unlockedByDefault: true,
   },
   {
@@ -401,15 +516,15 @@ export const MODIFIER_DEFINITIONS: readonly ModifierDefinition[] = [
     name: 'Armor Bore',
     description: 'Ignores 100% flat Armor and adds +2 projectile pierce.',
     tradeOff: '-10% splash/trigger radius.',
-    compatibleDeliveries: ['projectile', 'pulse', 'nova'],
+    compatibleDeliveries: ['projectile', 'pulse', 'nova', 'turret_volley', 'beam_sweep'],
     unlockedByDefault: true,
   },
   {
     id: 'mod_split',
     name: 'Prism Splitter',
-    description: 'Splits projectiles into a 3-way fan or adds +1 drone/mine deployment.',
+    description: 'Splits projectiles into extra bolts or adds +1 drone/mine/turret.',
     tradeOff: '-20% damage per hit.',
-    compatibleDeliveries: ['projectile', 'mine', 'drone'],
+    compatibleDeliveries: ['projectile', 'mine', 'drone', 'turret_volley', 'mortar_strike', 'orbital_saw'],
     unlockedByDefault: true,
   },
   {
@@ -417,7 +532,7 @@ export const MODIFIER_DEFINITIONS: readonly ModifierDefinition[] = [
     name: 'Core Anchor',
     description: 'Projects a secondary defensive trigger ring around the Breach Core.',
     tradeOff: 'Cannot exceed 90% base damage on secondary ring.',
-    compatibleDeliveries: ['pulse', 'nova', 'aura', 'projectile'],
+    compatibleDeliveries: ['pulse', 'nova', 'aura', 'projectile', 'orbital_saw'],
     unlockedByDefault: false,
     researchNodeId: 'res_arsenal_orbit',
   },
@@ -426,7 +541,7 @@ export const MODIFIER_DEFINITIONS: readonly ModifierDefinition[] = [
     name: 'Vector Ricochet',
     description: 'Projectiles rebound twice off arena walls; chains bounce back on isolated targets.',
     tradeOff: '+10% cooldown.',
-    compatibleDeliveries: ['projectile', 'chain'],
+    compatibleDeliveries: ['projectile', 'chain', 'turret_volley'],
     unlockedByDefault: false,
     researchNodeId: 'res_arsenal_ricochet',
   },
@@ -435,7 +550,74 @@ export const MODIFIER_DEFINITIONS: readonly ModifierDefinition[] = [
     name: 'Volatile Shrapnel',
     description: 'Kills triggered by this attack detonate in a 65px blast for 40% damage.',
     tradeOff: 'No effect on non-lethal hits.',
-    compatibleDeliveries: ['pulse', 'nova', 'projectile', 'mine', 'chain', 'aura'],
+    compatibleDeliveries: [
+      'pulse',
+      'nova',
+      'projectile',
+      'mine',
+      'chain',
+      'aura',
+      'turret_volley',
+      'mortar_strike',
+      'beam_sweep',
+      'orbital_saw',
+    ],
+    unlockedByDefault: true,
+  },
+  {
+    id: 'mod_homing',
+    name: 'Vector Guidance',
+    description: 'Projectiles curve aggressively toward Painted targets and nearby threats.',
+    tradeOff: '+8% cooldown.',
+    compatibleDeliveries: ['projectile', 'turret_volley', 'mortar_strike'],
+    unlockedByDefault: true,
+  },
+  {
+    id: 'mod_overcharge',
+    name: 'Capacitor Spike',
+    description: '+25% direct impact damage and +15% extra damage against Painted threats.',
+    tradeOff: '+14% cooldown.',
+    compatibleDeliveries: [
+      'pulse',
+      'chain',
+      'nova',
+      'drone',
+      'projectile',
+      'mine',
+      'aura',
+      'turret_volley',
+      'beam_sweep',
+      'orbital_saw',
+      'mortar_strike',
+    ],
+    unlockedByDefault: true,
+  },
+  {
+    id: 'mod_vacuum',
+    name: 'Siphon Coil',
+    description: 'Hits pulse shards inward toward the Core and Scanner uplink.',
+    tradeOff: '-10% splash radius.',
+    compatibleDeliveries: ['pulse', 'nova', 'aura', 'orbital_saw', 'beam_sweep'],
+    unlockedByDefault: true,
+  },
+  {
+    id: 'mod_rapid',
+    name: 'Overdrive Cycling',
+    description: '-16% weapon cooldown for bullet-hell fire rates.',
+    tradeOff: '-14% single-hit damage.',
+    compatibleDeliveries: [
+      'pulse',
+      'chain',
+      'nova',
+      'drone',
+      'projectile',
+      'mine',
+      'aura',
+      'turret_volley',
+      'beam_sweep',
+      'orbital_saw',
+      'mortar_strike',
+    ],
     unlockedByDefault: true,
   },
 ];
@@ -483,6 +665,30 @@ export const PASSIVE_DEFINITIONS: readonly PassiveDefinition[] = [
     description: 'Taking Core damage unleashes a 220px defensive EMP knockback and 1.0s Core shield.',
     tradeOff: 'Triggers only after Core takes a hit (10s internal cooldown).',
     maxLevel: 2,
+    unlockedByDefault: true,
+  },
+  {
+    id: 'pas_tactical_rig',
+    name: 'Tactical Slot Rig',
+    description: '+1 Max Active Weapon Slot and +1 Max Turret/Companion Slot per level.',
+    tradeOff: '-5% per-hit base damage from wider power split.',
+    maxLevel: 3,
+    unlockedByDefault: true,
+  },
+  {
+    id: 'pas_effect_matrix',
+    name: 'Synthesis Matrix',
+    description: '+2 Weapon Effect Stack Cap and +15% status duration per level.',
+    tradeOff: 'Requires drafted Infusions or Lv2+ Fusions to fill added effect capacity.',
+    maxLevel: 2,
+    unlockedByDefault: true,
+  },
+  {
+    id: 'pas_turret_array',
+    name: 'Autonomous Overclock',
+    description: '+2 Max Companions/Turrets and +18% autonomous fire rate per level.',
+    tradeOff: '-10% manual scanner click burst bonus.',
+    maxLevel: 3,
     unlockedByDefault: true,
   },
 ];
@@ -604,7 +810,7 @@ export const OPERATOR_DEFINITIONS: readonly OperatorDefinition[] = [
     startingAttackIds: ['arc_relay'],
     startingPassiveIds: [],
     startingRerolls: 1,
-    minFusionLevel: 2,
+    minFusionLevel: 1,
     scannerRadiusMult: 1.0,
     scannerDamageMult: 1.0,
     isolatedDamageMult: 0.78,
@@ -617,6 +823,9 @@ export const OPERATOR_DEFINITIONS: readonly OperatorDefinition[] = [
     droneAndMineRadiusMult: 1.0,
     shardHealChance: 0,
     shockRefundSec: 0.15,
+    bonusEffectStackCapacity: 0,
+    fusedDamageMult: 1.0,
+    companionId: 'pylon_vex',
     unlockedByDefault: true,
     accentHex: '#22D3EE',
   },
@@ -624,9 +833,9 @@ export const OPERATOR_DEFINITIONS: readonly OperatorDefinition[] = [
     id: 'op_salvager',
     name: 'KARA // Salvager',
     title: 'Modular Synthesis Specialist',
-    advantage: 'Can fuse Lv 1+ attacks, holds 3 Passive slots, +2 Rerolls, and shard pickups have 15% chance to heal +1 Core Integrity.',
-    disadvantage: 'Capped at 3 Active Attack slots and -15% Scanner Radius.',
-    identity: 'Trades raw slot breadth for early Fusions and resilient Core sustain.',
+    advantage: '+1 Weapon Effect Stack Cap, +15% Fused potency, 3 Passive slots, +2 Rerolls, Harvester Seeker & 15% Shard heal.',
+    disadvantage: 'Capped at 3 Base Active Attack slots and -15% Scanner Radius.',
+    identity: 'Trades raw slot breadth for deep multi-effect Fusions and resilient Core sustain.',
     maxCoreIntegrity: 100,
     maxActiveSlots: 3,
     maxPassiveSlots: 3,
@@ -646,6 +855,9 @@ export const OPERATOR_DEFINITIONS: readonly OperatorDefinition[] = [
     droneAndMineRadiusMult: 1.0,
     shardHealChance: 0.15,
     shockRefundSec: 0,
+    bonusEffectStackCapacity: 1,
+    fusedDamageMult: 1.15,
+    companionId: 'harvester_kara',
     unlockedByDefault: true,
     accentHex: '#F59E0B',
   },
@@ -653,7 +865,7 @@ export const OPERATOR_DEFINITIONS: readonly OperatorDefinition[] = [
     id: 'op_overclocker',
     name: 'ZERO // Overclocker',
     title: 'Thermal Breach Vanguard',
-    advantage: '-40% Overclock cooldown and +45% Overclock burst damage.',
+    advantage: '-40% Overclock cooldown, +45% Overclock burst damage, and Thermal Beam Sentry.',
     disadvantage: 'Overclock vents 3 Core Integrity (when >20) and Corruptor tethers charge 25% faster.',
     identity: 'High-risk, high-tempo execution built around aggressive Overclock bursts.',
     maxCoreIntegrity: 95,
@@ -662,7 +874,7 @@ export const OPERATOR_DEFINITIONS: readonly OperatorDefinition[] = [
     startingAttackIds: ['nova_detonator'],
     startingPassiveIds: [],
     startingRerolls: 1,
-    minFusionLevel: 2,
+    minFusionLevel: 1,
     scannerRadiusMult: 1.05,
     scannerDamageMult: 1.0,
     isolatedDamageMult: 1.0,
@@ -675,6 +887,9 @@ export const OPERATOR_DEFINITIONS: readonly OperatorDefinition[] = [
     droneAndMineRadiusMult: 1.0,
     shardHealChance: 0,
     shockRefundSec: 0,
+    bonusEffectStackCapacity: 0,
+    fusedDamageMult: 1.0,
+    companionId: 'sentry_zero',
     unlockedByDefault: true,
     accentHex: '#F43F5E',
   },
@@ -682,16 +897,16 @@ export const OPERATOR_DEFINITIONS: readonly OperatorDefinition[] = [
     id: 'op_architect',
     name: 'BASTION // Architect',
     title: 'Autonomous Citadel Engineer',
-    advantage: '130 Max Core Integrity, starts with Drone Swarm + Null Mines, and +35% Drone/Mine AoE.',
+    advantage: '130 Max Core Integrity, Citadel Sentry Turrets, Drone Swarm + Null Mines, and +35% Drone/Mine AoE.',
     disadvantage: '-35% direct cursor scanner pulse damage.',
-    identity: 'Fortress defense specialist anchoring traps and drones around the Core.',
+    identity: 'Fortress defense specialist anchoring turrets, traps, and drones around the Core.',
     maxCoreIntegrity: 130,
     maxActiveSlots: DEFAULT_MAX_ACTIVE_SLOTS,
     maxPassiveSlots: DEFAULT_MAX_PASSIVE_SLOTS,
     startingAttackIds: ['drone_swarm', 'null_mines'],
     startingPassiveIds: [],
     startingRerolls: 1,
-    minFusionLevel: 2,
+    minFusionLevel: 1,
     scannerRadiusMult: 0.95,
     scannerDamageMult: 0.65,
     isolatedDamageMult: 1.0,
@@ -704,6 +919,9 @@ export const OPERATOR_DEFINITIONS: readonly OperatorDefinition[] = [
     droneAndMineRadiusMult: 1.35,
     shardHealChance: 0,
     shockRefundSec: 0,
+    bonusEffectStackCapacity: 0,
+    fusedDamageMult: 1.0,
+    companionId: 'turret_bastion',
     unlockedByDefault: false,
     researchNodeId: 'res_op_architect',
     accentHex: '#10B981',
@@ -789,8 +1007,10 @@ export function createAttackInstance(defId: string, instanceId: string): AttackI
     description: def.description,
     delivery: def.delivery,
     payload: def.payload,
+    payloads: def.payload === 'kinetic' ? [] : [def.payload],
     modifiers: [...def.baseModifiers],
     level: 1,
+    fusionTier: 0,
     damage: def.baseDamage,
     cooldownSec: def.cooldownSec,
     cooldownTimer: 0,
@@ -799,10 +1019,74 @@ export function createAttackInstance(defId: string, instanceId: string): AttackI
     projectileCount: def.projectileCount,
     projectileSpeed: def.projectileSpeed,
     droneCount: def.droneCount,
+    turretCount: def.turretCount ?? (def.delivery === 'turret_volley' ? 2 : 0),
     isFused: false,
     colorHex: def.colorHex,
     totalDamageDealt: 0,
   };
+}
+
+/** Instantiates a live weapon slot directly from a procedural blueprint roll. */
+export function createProceduralAttackInstance(
+  roll: import('./proceduralWeapons').ProceduralWeaponRoll,
+  instanceId: string
+): AttackInstance {
+  return {
+    instanceId,
+    definitionId: roll.definitionId,
+    name: roll.name,
+    description: roll.description,
+    delivery: roll.delivery,
+    payload: roll.primaryPayload,
+    payloads: [...roll.payloads],
+    modifiers: [...roll.modifiers],
+    level: 1,
+    fusionTier: 0,
+    damage: roll.baseDamage,
+    cooldownSec: roll.cooldownSec,
+    cooldownTimer: 0,
+    radius: roll.radius,
+    chainJumps: roll.chainJumps,
+    projectileCount: roll.projectileCount,
+    projectileSpeed: roll.projectileSpeed,
+    droneCount: roll.droneCount,
+    turretCount: roll.turretCount,
+    isFused: false,
+    colorHex: roll.colorHex,
+    visualRecipe: roll.visualRecipe,
+    totalDamageDealt: 0,
+  };
+}
+
+/** Instantiates an Operator's signature autonomous defense companion. */
+export function createCompanionInstance(companionId: OperatorCompanionId): CompanionInstance {
+  const def = OPERATOR_COMPANIONS[companionId];
+  return {
+    id: def.id,
+    name: def.name,
+    description: def.description,
+    kindNum: def.kindNum,
+    delivery: def.delivery,
+    payloads: def.basePayload === 'kinetic' ? [] : [def.basePayload],
+    level: 1,
+    count: def.baseCount,
+    damage: def.baseDamage,
+    cooldownSec: def.cooldownSec,
+    radius: def.radius,
+    colorHex: def.colorHex,
+  };
+}
+
+/** Upgrades an Operator Companion's rank, count, damage, and cooldown. */
+export function upgradeCompanionInstance(comp: CompanionInstance, maxCap: number): void {
+  const def = OPERATOR_COMPANIONS[comp.id];
+  comp.level += 1;
+  comp.damage = Math.round(comp.damage * 1.24 + 2);
+  comp.cooldownSec = Math.max(0.18, Number((comp.cooldownSec * 0.92).toFixed(3)));
+  comp.radius = Math.round(comp.radius * 1.06);
+  if (comp.level % 2 === 0) {
+    comp.count = Math.min(Math.max(maxCap, def.maxCount), comp.count + 1);
+  }
 }
 
 export function upgradeAttackInstance(inst: AttackInstance): void {
@@ -814,17 +1098,46 @@ export function upgradeAttackInstance(inst: AttackInstance): void {
     inst.chainJumps += 1;
   }
   if (inst.delivery === 'drone' && inst.level % 2 === 1) {
-    inst.droneCount = Math.min(6, inst.droneCount + 1);
+    inst.droneCount = Math.min(8, inst.droneCount + 1);
+  }
+  if (
+    (inst.delivery === 'turret_volley' ||
+      inst.delivery === 'orbital_saw' ||
+      inst.delivery === 'beam_sweep') &&
+    inst.level % 2 === 0
+  ) {
+    inst.turretCount = Math.min(8, inst.turretCount + 1);
   }
 }
 
-export function applyPayloadToAttack(inst: AttackInstance, payload: StatusPayloadType): void {
-  inst.payload = payload;
-  inst.colorHex = PAYLOAD_RULES[payload].colorHex;
+export function applyPayloadToAttack(
+  inst: AttackInstance,
+  payload: StatusPayloadType,
+  maxEffectsPerWeapon = 99
+): boolean {
+  if (!inst.payloads.includes(payload)) {
+    if (inst.payloads.length + inst.modifiers.length >= maxEffectsPerWeapon) return false;
+    inst.payloads.push(payload);
+  }
+  inst.payload = inst.payloads[0] ?? payload;
+  inst.colorHex = PAYLOAD_RULES[inst.payload].colorHex;
+  if (inst.visualRecipe) {
+    inst.visualRecipe = { ...inst.visualRecipe, primaryColorHex: inst.colorHex };
+  }
+  return true;
 }
 
-export function applyModifierToAttack(inst: AttackInstance, modId: ModifierId): boolean {
-  if (inst.modifiers.includes(modId) || inst.modifiers.length >= 3) return false;
+export function applyModifierToAttack(
+  inst: AttackInstance,
+  modId: ModifierId,
+  maxEffectsPerWeapon = 4
+): boolean {
+  if (
+    inst.modifiers.includes(modId) ||
+    inst.payloads.length + inst.modifiers.length >= maxEffectsPerWeapon
+  ) {
+    return false;
+  }
   const mod = MODIFIER_DEFINITION_MAP.get(modId);
   if (!mod || !mod.compatibleDeliveries.includes(inst.delivery)) return false;
 
@@ -837,10 +1150,30 @@ export function applyModifierToAttack(inst: AttackInstance, modId: ModifierId): 
     inst.radius = Math.max(10, Math.round(inst.radius * 0.9));
   } else if (modId === 'mod_split') {
     inst.damage = Math.max(4, Math.round(inst.damage * 0.8));
-    if (inst.delivery === 'projectile') inst.projectileCount = Math.max(3, inst.projectileCount + 2);
-    if (inst.delivery === 'drone') inst.droneCount = Math.min(6, inst.droneCount + 1);
-  } else if (modId === 'mod_ricochet') {
-    inst.cooldownSec = Number((inst.cooldownSec * 1.1).toFixed(3));
+    if (inst.delivery === 'projectile' || inst.delivery === 'turret_volley') {
+      inst.projectileCount = Math.max(3, inst.projectileCount + 2);
+    }
+    if (inst.delivery === 'drone') inst.droneCount = Math.min(8, inst.droneCount + 1);
+    if (inst.delivery === 'turret_volley' || inst.delivery === 'orbital_saw') {
+      inst.turretCount = Math.min(8, inst.turretCount + 1);
+    }
+  } else if (modId === 'mod_ricochet' || modId === 'mod_homing') {
+    inst.cooldownSec = Number((inst.cooldownSec * 1.09).toFixed(3));
+  } else if (modId === 'mod_overcharge') {
+    inst.damage = Math.round(inst.damage * 1.25);
+    inst.cooldownSec = Number((inst.cooldownSec * 1.14).toFixed(3));
+  } else if (modId === 'mod_rapid') {
+    inst.damage = Math.max(3, Math.round(inst.damage * 0.86));
+    inst.cooldownSec = Math.max(0.12, Number((inst.cooldownSec * 0.84).toFixed(3)));
+  } else if (modId === 'mod_vacuum') {
+    inst.radius = Math.max(18, Math.round(inst.radius * 0.9));
+  }
+  if (inst.visualRecipe) {
+    inst.visualRecipe = {
+      ...inst.visualRecipe,
+      mutationIds: [...inst.modifiers],
+      tier: Math.max(inst.visualRecipe.tier, inst.fusionTier + 1),
+    };
   }
   return true;
 }
@@ -864,7 +1197,8 @@ export function canFusePair(
   a: AttackInstance | undefined,
   b: AttackInstance | undefined,
   minLevel: number,
-  unlockedRecipes: ReadonlySet<string>
+  unlockedRecipes: ReadonlySet<string>,
+  allowFusedReFusion = false
 ): { ok: boolean; reason?: string; curatedRecipe?: FusionRecipeDef } {
   if (!a || !b) {
     return { ok: false, reason: 'Select two valid attack slots.' };
@@ -872,7 +1206,7 @@ export function canFusePair(
   if (a.instanceId === b.instanceId) {
     return { ok: false, reason: 'Cannot fuse an attack with itself.' };
   }
-  if (a.isFused || b.isFused) {
+  if (!allowFusedReFusion && (a.isFused || b.isFused)) {
     return { ok: false, reason: 'Fused hybrids cannot be re-fused.' };
   }
   if (a.level < minLevel || b.level < minLevel) {
@@ -882,85 +1216,150 @@ export function canFusePair(
   return { ok: true, curatedRecipe };
 }
 
+function mergePayloadLists(
+  first: readonly StatusPayloadType[],
+  second: readonly StatusPayloadType[],
+  priority: StatusPayloadType | null,
+  cap: number
+): StatusPayloadType[] {
+  const ordered: StatusPayloadType[] = [];
+  const pushUnique = (p: StatusPayloadType) => {
+    if (!ordered.includes(p) && ordered.length < cap) ordered.push(p);
+  };
+  if (priority) pushUnique(priority);
+  for (const p of first) pushUnique(p);
+  for (const p of second) pushUnique(p);
+  return ordered;
+}
+
 export function fuseAttackInstances(
   a: AttackInstance,
   b: AttackInstance,
   newInstanceId: string,
   minLevel: number,
-  unlockedRecipes: ReadonlySet<string>
+  unlockedRecipes: ReadonlySet<string>,
+  maxEffectsPerWeapon = 6,
+  fusedDamageMult = 1.0,
+  allowFusedReFusion = false
 ):
   | { ok: true; result: AttackInstance; recipeUsed: FusionRecipeDef | null }
   | { ok: false; reason: string } {
-  const check = canFusePair(a, b, minLevel, unlockedRecipes);
+  const check = canFusePair(a, b, minLevel, unlockedRecipes, allowFusedReFusion);
   if (!check.ok) {
     return { ok: false, reason: check.reason ?? 'Invalid fusion pair.' };
   }
 
+  const extraLevels = Math.max(0, a.level - 1) + Math.max(0, b.level - 1);
+  const levelPotencyMult = 1 + extraLevels * 0.16;
+  const radiusScale = 1 + Math.min(0.45, extraLevels * 0.05);
+  const nextTier = Math.max(a.fusionTier, b.fusionTier) + 1;
+
   if (check.curatedRecipe) {
     const r = check.curatedRecipe;
     const avgDmg = (a.damage + b.damage) * 0.5;
+    const mergedPayloads = mergePayloadLists(
+      a.payloads,
+      b.payloads,
+      r.payload === 'kinetic' ? null : r.payload,
+      maxEffectsPerWeapon
+    );
+    const modRoom = Math.max(1, maxEffectsPerWeapon - mergedPayloads.length);
     const combinedMods = Array.from(new Set([...r.modifiers, ...a.modifiers, ...b.modifiers])).slice(
       0,
-      3
+      modRoom
     );
+    const primaryPayload: PayloadType = mergedPayloads[0] ?? r.payload;
     const result: AttackInstance = {
       instanceId: newInstanceId,
       definitionId: r.id,
       name: r.name,
       description: r.description,
       delivery: r.delivery,
-      payload: r.payload,
+      payload: primaryPayload,
+      payloads: mergedPayloads,
       modifiers: combinedMods,
       level: Math.max(a.level, b.level),
-      damage: Math.round(avgDmg * r.damageMult),
+      fusionTier: nextTier,
+      damage: Math.round(avgDmg * r.damageMult * levelPotencyMult * fusedDamageMult),
       cooldownSec: r.cooldownSec,
       cooldownTimer: 0,
-      radius: r.radius,
-      chainJumps: r.chainJumps,
-      projectileCount: r.projectileCount,
-      projectileSpeed: r.projectileSpeed,
-      droneCount: r.droneCount,
+      radius: Math.round(r.radius * radiusScale),
+      chainJumps: r.chainJumps + (extraLevels >= 2 ? 1 : 0),
+      projectileCount: Math.max(r.projectileCount, a.projectileCount, b.projectileCount),
+      projectileSpeed: Math.max(r.projectileSpeed, a.projectileSpeed, b.projectileSpeed),
+      droneCount: Math.max(r.droneCount, a.droneCount, b.droneCount),
+      turretCount: Math.max(a.turretCount, b.turretCount),
       isFused: true,
       fusedFromIds: [a.definitionId, b.definitionId],
       fusionRecipeId: r.id,
       tradeOffNote: r.tradeOff,
       colorHex: r.colorHex,
+      visualRecipe: a.visualRecipe
+        ? {
+            ...a.visualRecipe,
+            primaryColorHex: r.colorHex,
+            secondaryColorHex: '#F59E0B',
+            mutationIds: combinedMods,
+            tier: nextTier + 1,
+          }
+        : undefined,
       totalDamageDealt: a.totalDamageDealt + b.totalDamageDealt,
     };
     return { ok: true, result, recipeUsed: r };
   }
 
-  // Deterministic generic hybrid composition:
-  // Primary delivery from `a`, inherited payload from `b` (if non-kinetic) else `a`,
-  // merged modifiers (max 3), +45% dmg, +20% radius, trade-off +18% cooldown.
-  const inheritedPayload: PayloadType = b.payload !== 'kinetic' ? b.payload : a.payload;
-  const mergedMods = Array.from(new Set([...a.modifiers, ...b.modifiers])).slice(0, 3);
+  // Deterministic multi-effect composition: inherits & merges ALL payloads + mutations cleanly
+  const mergedPayloads = mergePayloadLists(b.payloads, a.payloads, null, maxEffectsPerWeapon);
+  const modRoom = Math.max(1, maxEffectsPerWeapon - mergedPayloads.length);
+  const mergedMods = Array.from(new Set([...a.modifiers, ...b.modifiers])).slice(0, modRoom);
+  const primaryStatus: StatusPayloadType | undefined =
+    mergedPayloads.length > 0 ? mergedPayloads[0] : undefined;
+  const inheritedPayload: PayloadType = primaryStatus ?? 'kinetic';
   const payloadPrefix =
-    inheritedPayload === 'kinetic'
-      ? 'Overcharged'
-      : PAYLOAD_RULES[inheritedPayload].name;
+    mergedPayloads.length > 1
+      ? `${PAYLOAD_RULES[mergedPayloads[0]].name}-${PAYLOAD_RULES[mergedPayloads[1]].name}`
+      : primaryStatus
+        ? PAYLOAD_RULES[primaryStatus].name
+        : 'Overcharged';
+  const resultColor = primaryStatus ? PAYLOAD_RULES[primaryStatus].colorHex : a.colorHex;
   const result: AttackInstance = {
     instanceId: newInstanceId,
-    definitionId: `hybrid_${a.definitionId}_${b.definitionId}`,
+    definitionId: `hybrid_${a.definitionId}_${b.definitionId}_t${nextTier}`,
     name: `${payloadPrefix} ${a.name.split(' ')[0]} Hybrid`,
-    description: `Hybrid ${a.delivery} system infused with ${b.name} (${inheritedPayload} payload).`,
+    description: `Tier-${nextTier} hybrid ${a.delivery} merging ${a.name} + ${b.name}${
+      mergedPayloads.length ? ` (${mergedPayloads.map((p) => PAYLOAD_RULES[p].name).join(' + ')})` : ''
+    }.`,
     delivery: a.delivery,
     payload: inheritedPayload,
+    payloads: mergedPayloads,
     modifiers: mergedMods,
     level: Math.max(a.level, b.level),
-    damage: Math.round((a.damage + b.damage * 0.55) * 1.15),
-    cooldownSec: Number((a.cooldownSec * 1.18).toFixed(3)),
+    fusionTier: nextTier,
+    damage: Math.round((a.damage + b.damage * 0.58) * 1.15 * levelPotencyMult * fusedDamageMult),
+    cooldownSec: Number((a.cooldownSec * (extraLevels >= 2 ? 1.1 : 1.18)).toFixed(3)),
     cooldownTimer: 0,
-    radius: Math.round(a.radius * 1.2),
-    chainJumps: Math.max(a.chainJumps, b.chainJumps > 0 ? 1 : 0),
-    projectileCount: Math.max(a.projectileCount, b.projectileCount > 1 ? 2 : a.projectileCount),
-    projectileSpeed: a.projectileSpeed,
+    radius: Math.round(a.radius * 1.2 * radiusScale),
+    chainJumps: Math.max(a.chainJumps, b.chainJumps > 0 ? Math.max(1, b.chainJumps - 1) : 0),
+    projectileCount: Math.max(a.projectileCount, b.projectileCount > 1 ? b.projectileCount : 0),
+    projectileSpeed: Math.max(a.projectileSpeed, b.projectileSpeed),
     droneCount: Math.max(a.droneCount, b.droneCount > 0 ? 2 : 0),
+    turretCount: Math.max(a.turretCount, b.turretCount),
     isFused: true,
     fusedFromIds: [a.definitionId, b.definitionId],
-    tradeOffNote: '+18% cooldown compared to primary attack; both source slots consumed.',
-    colorHex:
-      inheritedPayload !== 'kinetic' ? PAYLOAD_RULES[inheritedPayload].colorHex : a.colorHex,
+    tradeOffNote:
+      extraLevels > 0
+        ? `Lv+${extraLevels} merged bonus (+${extraLevels * 16}% potency) across ${mergedPayloads.length} payloads & ${mergedMods.length} mods.`
+        : '+18% cooldown compared to primary attack; both source slots consumed.',
+    colorHex: resultColor,
+    visualRecipe: a.visualRecipe
+      ? {
+          ...a.visualRecipe,
+          primaryColorHex: resultColor,
+          secondaryColorHex: b.colorHex,
+          mutationIds: mergedMods,
+          tier: nextTier + 1,
+        }
+      : undefined,
     totalDamageDealt: a.totalDamageDealt + b.totalDamageDealt,
   };
   return { ok: true, result, recipeUsed: null };

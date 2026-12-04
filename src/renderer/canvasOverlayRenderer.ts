@@ -8,14 +8,26 @@ import {
   ARENA_WIDTH,
   type EngineRenderFrame,
   type RenderVisualOptions,
+  type TurretSoAView,
 } from './rendererTypes';
+import { StaticBackdropCache } from './staticBackdropCache';
 
 export class CanvasOverlayRenderer {
-  private readonly dpr: number;
+  private dpr: number;
   private animTimeSec = 0;
+  private readonly backdropCache = new StaticBackdropCache();
 
   constructor(dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1)) {
-    this.dpr = dpr;
+    this.dpr = Math.max(0.75, Math.min(2, dpr));
+  }
+
+  /** Dynamically updates backing DPR without recreating the overlay canvas instance. */
+  setDpr(nextDpr: number): void {
+    const clamped = Math.max(0.75, Math.min(2, nextDpr));
+    if (Math.abs(clamped - this.dpr) > 1e-3) {
+      this.dpr = clamped;
+      this.backdropCache.invalidate();
+    }
   }
 
   syncCanvasBackingSize(canvas: HTMLCanvasElement): void {
@@ -45,22 +57,25 @@ export class CanvasOverlayRenderer {
     const theme = getThemeDefinition(options.themeId);
 
     if (includeFallbackArena) {
+      const staticBg = this.backdropCache.getOrBuild(this.dpr, options, true, spriteAtlas);
+      if (staticBg) {
+        ctx.drawImage(staticBg, 0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+      } else {
+        this.drawFallbackGridOnly(ctx, options);
+      }
       this.drawFallbackArena(ctx, frame, options);
+    } else {
+      const staticBg = this.backdropCache.getOrBuild(this.dpr, options, false, spriteAtlas);
+      if (staticBg) {
+        ctx.save();
+        ctx.translate(frame.shakeX, frame.shakeY);
+        ctx.drawImage(staticBg, 0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+        ctx.restore();
+      }
     }
 
     ctx.save();
     ctx.translate(frame.shakeX, frame.shakeY);
-
-    // 00. Optional NanoBanana Circuit Floor Backdrop & Below-Grid Orbital Props
-    if (useSprites && spriteAtlas) {
-      const floorImg = spriteAtlas.getDrawable('arena_backdrop');
-      if (floorImg) {
-        ctx.save();
-        ctx.globalAlpha = 0.44;
-        ctx.drawImage(floorImg, 0, 0, ARENA_WIDTH, ARENA_HEIGHT);
-        ctx.restore();
-      }
-    }
 
     if (showDecor && options.decorations) {
       renderDecorations(
@@ -70,7 +85,8 @@ export class CanvasOverlayRenderer {
         this.animTimeSec,
         useSprites,
         spriteAtlas,
-        options.reducedMotion
+        options.reducedMotion,
+        'dynamic_only'
       );
       renderDecorations(
         ctx,
@@ -79,7 +95,8 @@ export class CanvasOverlayRenderer {
         this.animTimeSec,
         useSprites,
         spriteAtlas,
-        options.reducedMotion
+        options.reducedMotion,
+        'all'
       );
     }
 
@@ -170,8 +187,8 @@ export class CanvasOverlayRenderer {
     }
 
     if (useSprites && spriteAtlas) {
-      // Shards
-      const shardImg = spriteAtlas.getDrawable('data_shard');
+      // Shards (64px mip)
+      const shardImg = spriteAtlas.getDrawable('data_shard', 64);
       if (shardImg) {
         const shards = frame.shards;
         for (let i = 0; i < shards.count; i++) {
@@ -184,7 +201,7 @@ export class CanvasOverlayRenderer {
         }
       }
 
-      // Projectiles, Mines & Enemy Void Bolts
+      // Projectiles, Mines & Enemy Void Bolts (64px mip)
       for (let i = 0; i < projs.count; i++) {
         const pSlot =
           projs.ptype[i] === 1
@@ -192,7 +209,7 @@ export class CanvasOverlayRenderer {
             : projs.ptype[i] === 3
               ? 'void_bolt'
               : 'rail_dart';
-        const pImg = spriteAtlas.getDrawable(pSlot);
+        const pImg = spriteAtlas.getDrawable(pSlot, 64);
         if (!pImg) continue;
         const size = projs.ptype[i] === 1 ? 26 : projs.ptype[i] === 3 ? 22 : 24;
         ctx.save();
@@ -202,7 +219,7 @@ export class CanvasOverlayRenderer {
         ctx.restore();
       }
 
-      // Nodes, Core & Boss
+      // Nodes (128px mip), Core & Boss (256px)
       const nodesForSprite = frame.nodes;
       for (let i = 0; i < nodesForSprite.count; i++) {
         const slotId = kindNumToAssetSlot(
@@ -210,7 +227,9 @@ export class CanvasOverlayRenderer {
           Boolean(nodesForSprite.isBoss[i]),
           Boolean(nodesForSprite.isElite[i])
         );
-        const img = spriteAtlas.getDrawable(slotId);
+        const bucket =
+          nodesForSprite.isBoss[i] || nodesForSprite.kind[i] === 5 ? 256 : 128;
+        const img = spriteAtlas.getDrawable(slotId, bucket);
         if (!img) continue;
         const size = nodesForSprite.radius[i] * 2.4;
         ctx.save();
@@ -276,6 +295,31 @@ export class CanvasOverlayRenderer {
         ctx.fillStyle = '#C084FC';
         ctx.fill();
       }
+      if (nodes.leeched[i]) {
+        ctx.beginPath();
+        ctx.arc(nx, ny + nr * 0.6, 3, 0, Math.PI * 2);
+        ctx.fillStyle = '#F472B6';
+        ctx.fill();
+      }
+      if (nodes.painted[i]) {
+        const lockR = nr + 6;
+        ctx.beginPath();
+        ctx.moveTo(nx - lockR, ny - lockR + 5);
+        ctx.lineTo(nx - lockR, ny - lockR);
+        ctx.lineTo(nx - lockR + 5, ny - lockR);
+        ctx.moveTo(nx + lockR - 5, ny - lockR);
+        ctx.lineTo(nx + lockR, ny - lockR);
+        ctx.lineTo(nx + lockR, ny - lockR + 5);
+        ctx.moveTo(nx - lockR, ny + lockR - 5);
+        ctx.lineTo(nx - lockR, ny + lockR);
+        ctx.lineTo(nx - lockR + 5, ny + lockR);
+        ctx.moveTo(nx + lockR - 5, ny + lockR);
+        ctx.lineTo(nx + lockR, ny + lockR);
+        ctx.lineTo(nx + lockR, ny + lockR - 5);
+        ctx.strokeStyle = theme.arena.reticlePrimary;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
 
       const charge = nodes.corruptorCharge[i];
       if (charge > 0.01) {
@@ -319,9 +363,12 @@ export class CanvasOverlayRenderer {
       }
     }
 
-    // 2. Autonomous Orbital Drones
+    // 2. Autonomous Orbital Drones, Citadel Turrets & Thermal Beams
+    this.drawBeams(ctx, frame);
+    this.drawTurrets(ctx, frame.turrets);
+
     const drones = frame.drones;
-    const droneImg = useSprites && spriteAtlas ? spriteAtlas.getDrawable('escort_drone') : null;
+    const droneImg = useSprites && spriteAtlas ? spriteAtlas.getDrawable('escort_drone', 64) : null;
     for (let i = 0; i < drones.count; i++) {
       const dx = drones.x[i];
       const dy = drones.y[i];
@@ -447,32 +494,117 @@ export class CanvasOverlayRenderer {
     ctx.restore();
   }
 
+  private drawBeams(ctx: CanvasRenderingContext2D, frame: EngineRenderFrame): void {
+    const beams = frame.beams;
+    if (beams.count <= 0) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 0; i < beams.count; i++) {
+      const r = Math.round(beams.r[i] * 255);
+      const g = Math.round(beams.g[i] * 255);
+      const b = Math.round(beams.b[i] * 255);
+      ctx.beginPath();
+      ctx.moveTo(beams.x1[i], beams.y1[i]);
+      ctx.lineTo(beams.x2[i], beams.y2[i]);
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${beams.alpha[i] * 0.35})`;
+      ctx.lineWidth = beams.width[i] * 2.2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(beams.x1[i], beams.y1[i]);
+      ctx.lineTo(beams.x2[i], beams.y2[i]);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${beams.alpha[i] * 0.85})`;
+      ctx.lineWidth = Math.max(1.5, beams.width[i] * 0.65);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawTurrets(ctx: CanvasRenderingContext2D, turrets: TurretSoAView): void {
+    for (let i = 0; i < turrets.count; i++) {
+      const tx = turrets.x[i];
+      const ty = turrets.y[i];
+      const tr = turrets.radius[i];
+      const ang = turrets.angle[i];
+      const kind = turrets.kind[i];
+      const col = `rgb(${Math.round(turrets.r[i] * 255)}, ${Math.round(turrets.g[i] * 255)}, ${Math.round(turrets.b[i] * 255)})`;
+
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.rotate(ang);
+      ctx.strokeStyle = col;
+      ctx.fillStyle = 'rgba(20, 22, 26, 0.86)';
+      ctx.lineWidth = 1.8;
+
+      if (kind === 1) {
+        // Arc Coil Pylon diamond + inner emitter
+        ctx.beginPath();
+        ctx.moveTo(tr, 0);
+        ctx.lineTo(0, tr * 0.8);
+        ctx.lineTo(-tr, 0);
+        ctx.lineTo(0, -tr * 0.8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, tr * 0.32, 0, Math.PI * 2);
+        ctx.fillStyle = col;
+        ctx.fill();
+      } else if (kind === 4) {
+        // Spinning Orbital Sawblade
+        ctx.beginPath();
+        const teeth = 8;
+        for (let t = 0; t < teeth * 2; t++) {
+          const a = (t * Math.PI) / teeth;
+          const rStep = t % 2 === 0 ? tr : tr * 0.56;
+          if (t === 0) ctx.moveTo(Math.cos(a) * rStep, Math.sin(a) * rStep);
+          else ctx.lineTo(Math.cos(a) * rStep, Math.sin(a) * rStep);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        // Rotary Turret / Thermal Sentry / Seeker hull + forward gun barrel
+        ctx.beginPath();
+        ctx.arc(0, 0, tr * 0.78, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(tr * 0.25, -2.5);
+        ctx.lineTo(tr * 1.25, -1.8);
+        ctx.lineTo(tr * 1.25, 1.8);
+        ctx.lineTo(tr * 0.25, 2.5);
+        ctx.closePath();
+        ctx.fillStyle = col;
+        ctx.fill();
+      }
+
+      if (turrets.lockedPaint[i]) {
+        ctx.beginPath();
+        ctx.arc(0, 0, tr + 3, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawFallbackGridOnly(ctx: CanvasRenderingContext2D, options: RenderVisualOptions): void {
+    const theme = getThemeDefinition(options.themeId);
+    ctx.fillStyle = options.highContrastGrid ? theme.ui.bgVoid : theme.ui.bgSurface;
+    ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+  }
+
   private drawFallbackArena(
     ctx: CanvasRenderingContext2D,
     frame: EngineRenderFrame,
     options: RenderVisualOptions
   ): void {
     const theme = getThemeDefinition(options.themeId);
-    ctx.fillStyle = options.highContrastGrid ? theme.ui.bgVoid : theme.ui.bgSurface;
-    ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
 
     ctx.save();
     ctx.translate(frame.shakeX, frame.shakeY);
-
-    ctx.strokeStyle = options.highContrastGrid
-      ? 'rgba(161, 161, 170, 0.14)'
-      : 'rgba(161, 161, 170, 0.06)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = 0; x <= ARENA_WIDTH; x += 40) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, ARENA_HEIGHT);
-    }
-    for (let y = 0; y <= ARENA_HEIGHT; y += 40) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(ARENA_WIDTH, y);
-    }
-    ctx.stroke();
 
     const nodes = frame.nodes;
     for (let i = 0; i < nodes.count; i++) {

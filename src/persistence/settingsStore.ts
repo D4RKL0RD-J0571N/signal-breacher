@@ -23,6 +23,7 @@ export { fitAspect16By9, type MinimalStorage };
 
 export type ViewMode = 'standard' | 'theater';
 export type TouchControlsMode = 'auto' | 'always' | 'off';
+export type RenderQualityMode = 'auto' | 'performance' | 'crisp';
 
 export interface GameSettings {
   locale: LocaleId;
@@ -45,6 +46,20 @@ export interface GameSettings {
   shaderConfig: ShaderConfig;
   themeId: ThemeId;
   touchControls: TouchControlsMode;
+  renderQuality: RenderQualityMode;
+}
+
+/** Resolves effective canvas DPR for desktop vs Android/mobile hardware without visual muddiness. */
+export function resolveTargetRenderDpr(
+  quality: RenderQualityMode,
+  isSoftwareRenderer: boolean,
+  isCompactOrTouch: boolean,
+  deviceDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
+): number {
+  if (quality === 'performance') return 0.85;
+  if (isSoftwareRenderer) return 1;
+  if (quality === 'crisp') return Math.min(2, Math.max(1, deviceDpr));
+  return isCompactOrTouch ? 1 : Math.min(2, Math.max(1, deviceDpr));
 }
 
 export interface KeyBindings {
@@ -109,6 +124,7 @@ export function createDefaultSettings(): GameSettings {
     shaderConfig: createDefaultShaderConfig(),
     themeId: 'carbon_amber',
     touchControls: 'auto',
+    renderQuality: 'auto',
   };
 }
 
@@ -182,6 +198,10 @@ export function sanitizeSettings(raw: Partial<GameSettings> | undefined): GameSe
     themeId: sanitizeThemeId(raw.themeId),
     touchControls:
       raw.touchControls === 'always' || raw.touchControls === 'off' ? raw.touchControls : 'auto',
+    renderQuality:
+      raw.renderQuality === 'performance' || raw.renderQuality === 'crisp'
+        ? raw.renderQuality
+        : 'auto',
   };
 }
 

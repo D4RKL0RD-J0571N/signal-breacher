@@ -15,15 +15,15 @@ import {
   type RenderVisualOptions,
 } from './rendererTypes';
 
-const MAX_INSTANCES = 240 + 2400;
+const MAX_INSTANCES = 4096;
 const INSTANCE_STRIDE_FLOATS = 8;
-const MAX_FX = 512;
+const MAX_FX = 1024;
 const FX_STRIDE_FLOATS = 9;
 
 export class WebGL2InstancedSignalRenderer {
   readonly gl: WebGL2RenderingContext;
   readonly isSoftwareRenderer: boolean;
-  readonly effectiveDpr: number;
+  effectiveDpr: number;
 
   private readonly backdropProgram: WebGLProgram;
   private readonly backdropVao: WebGLVertexArrayObject;
@@ -184,7 +184,7 @@ export class WebGL2InstancedSignalRenderer {
       stencil: false,
       powerPreference: 'high-performance',
       premultipliedAlpha: true,
-      preserveDrawingBuffer: true,
+      preserveDrawingBuffer: false,
     });
     if (!gl) return null;
 
@@ -203,6 +203,11 @@ export class WebGL2InstancedSignalRenderer {
     } catch {
       return null;
     }
+  }
+
+  setDpr(nextDpr: number): void {
+    if (this.isSoftwareRenderer) return;
+    this.effectiveDpr = Math.max(0.75, Math.min(2, nextDpr));
   }
 
   syncCanvasBackingSize(canvas: HTMLCanvasElement): void {
@@ -384,26 +389,44 @@ export class WebGL2InstancedSignalRenderer {
 
     const arcs = frame.arcs;
     for (let i = 0; i < arcs.count && fxCount + 1 < MAX_FX; i++) {
-      const segs: [number, number, number, number][] = [
-        [arcs.x1[i], arcs.y1[i], arcs.jitterX[i], arcs.jitterY[i]],
-        [arcs.jitterX[i], arcs.jitterY[i], arcs.x2[i], arcs.y2[i]],
-      ];
-      for (let s = 0; s < 2; s++) {
-        const [sx, sy, ex, ey] = segs[s];
-        const dx = ex - sx;
-        const dy = ey - sy;
-        const o = fxCount * FX_STRIDE_FLOATS;
-        this.fxData[o + 0] = (sx + ex) * 0.5;
-        this.fxData[o + 1] = (sy + ey) * 0.5;
-        this.fxData[o + 2] = Math.atan2(dy, dx);
-        this.fxData[o + 3] = Math.hypot(dx, dy) * 0.5;
-        this.fxData[o + 4] = arcs.r[i];
-        this.fxData[o + 5] = arcs.g[i];
-        this.fxData[o + 6] = arcs.b[i];
-        this.fxData[o + 7] = arcs.alpha[i];
-        this.fxData[o + 8] = 1;
-        fxCount++;
-      }
+      const x1 = arcs.x1[i];
+      const y1 = arcs.y1[i];
+      const jx = arcs.jitterX[i];
+      const jy = arcs.jitterY[i];
+      const x2 = arcs.x2[i];
+      const y2 = arcs.y2[i];
+      const ar = arcs.r[i];
+      const ag = arcs.g[i];
+      const ab = arcs.b[i];
+      const aa = arcs.alpha[i];
+
+      let dx = jx - x1;
+      let dy = jy - y1;
+      let o = fxCount * FX_STRIDE_FLOATS;
+      this.fxData[o + 0] = (x1 + jx) * 0.5;
+      this.fxData[o + 1] = (y1 + jy) * 0.5;
+      this.fxData[o + 2] = Math.atan2(dy, dx);
+      this.fxData[o + 3] = Math.hypot(dx, dy) * 0.5;
+      this.fxData[o + 4] = ar;
+      this.fxData[o + 5] = ag;
+      this.fxData[o + 6] = ab;
+      this.fxData[o + 7] = aa;
+      this.fxData[o + 8] = 1;
+      fxCount++;
+
+      dx = x2 - jx;
+      dy = y2 - jy;
+      o = fxCount * FX_STRIDE_FLOATS;
+      this.fxData[o + 0] = (jx + x2) * 0.5;
+      this.fxData[o + 1] = (jy + y2) * 0.5;
+      this.fxData[o + 2] = Math.atan2(dy, dx);
+      this.fxData[o + 3] = Math.hypot(dx, dy) * 0.5;
+      this.fxData[o + 4] = ar;
+      this.fxData[o + 5] = ag;
+      this.fxData[o + 6] = ab;
+      this.fxData[o + 7] = aa;
+      this.fxData[o + 8] = 1;
+      fxCount++;
     }
 
     const pts = frame.particles;

@@ -1,6 +1,6 @@
 {
   "name": "signal-breacher",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "Arcade cyber-roguelite featuring modular weapon fusions, hybrid WebGL2 instanced SDF shaders, NanoBanana sprite pipeline with live Art Asset Replacer Studio, procedural Web Audio synthesis, and deterministic simulation.",
   "author": "D4RKL0RD-J0571N",
   "license": "MIT",

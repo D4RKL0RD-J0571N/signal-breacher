@@ -4,19 +4,23 @@ import {
   type ArtRenderMode,
   type AssetSlotId,
 } from '../assets/assetPackRegistry';
-import { OPERATOR_DEFINITIONS } from '../domain/rogueliteContent';
+import { OPERATOR_COMPANIONS, OPERATOR_DEFINITIONS } from '../domain/rogueliteContent';
 import type { HudSnapshot } from '../engine/signalBreacherEngine';
 import { useI18n } from '../i18n/i18n';
+import type { RunCustomizationConfig } from '../persistence/runConfigStore';
 
 export type ShellMenuKind = 'settings' | 'controls' | 'codex' | 'cloud' | 'credits';
 
 interface TitleOverlayProps {
   hud: HudSnapshot;
   artMode: ArtRenderMode;
+  runConfig: RunCustomizationConfig;
   getSlotSrc: (slotId: AssetSlotId) => string | null;
   onToggleArtMode: () => void;
   onSelectOperator: (operatorId: string) => void;
   onToggleOverdrive: (enabled: boolean) => void;
+  onChangeRunConfig: (patch: Partial<RunCustomizationConfig>) => void;
+  onOpenCustomizations: () => void;
   onStartRun: () => void;
   onOpenUpgradeTree: () => void;
   onOpenMenu: (menu: ShellMenuKind) => void;
@@ -26,10 +30,13 @@ interface TitleOverlayProps {
 export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   hud,
   artMode,
+  runConfig,
   getSlotSrc,
   onToggleArtMode,
   onSelectOperator,
   onToggleOverdrive,
+  onChangeRunConfig,
+  onOpenCustomizations,
   onStartRun,
   onOpenUpgradeTree,
   onOpenMenu,
@@ -38,6 +45,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   const { t } = useI18n();
   const selectedOp =
     OPERATOR_DEFINITIONS.find((o) => o.id === hud.selectedOperatorId) ?? OPERATOR_DEFINITIONS[0];
+  const companionDef = OPERATOR_COMPANIONS[selectedOp.companionId];
   const emblemSrc = artMode === 'nanobanana_sprites' ? getSlotSrc('title_emblem') : null;
 
   return (
@@ -176,6 +184,66 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
           </div>
           <div className="text-emerald-300 leading-snug">+ {selectedOp.advantage}</div>
           <div className="text-rose-300 leading-snug">- {selectedOp.disadvantage}</div>
+          <div className="text-[11px] font-mono text-[var(--sb-secondary)] mt-0.5 truncate">
+            Auto-System: {companionDef.name} — {companionDef.description}
+          </div>
+        </div>
+
+        {/* Mode Switch & Free Roam Customizations Bar */}
+        <div className="w-full flex flex-wrap items-center justify-center gap-1.5 mb-2.5 text-xs font-mono">
+          <div className="inline-flex rounded-lg border border-[var(--sb-border)] bg-[var(--sb-bg)] p-0.5">
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="mode-standard-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onChangeRunConfig({ mode: 'standard' });
+              }}
+              className={`px-3 py-1 rounded-md transition cursor-pointer ${
+                runConfig.mode === 'standard'
+                  ? 'bg-[var(--sb-accent)] text-[var(--sb-accent-contrast)] font-bold'
+                  : 'text-[var(--sb-text-secondary)] hover:text-[var(--sb-text)]'
+              }`}
+            >
+              {t('modeStandard')}
+            </button>
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="mode-freeroam-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onChangeRunConfig({ mode: 'free_roam' });
+              }}
+              className={`px-3 py-1 rounded-md transition cursor-pointer ${
+                runConfig.mode === 'free_roam'
+                  ? 'bg-purple-500 text-zinc-950 font-bold'
+                  : 'text-[var(--sb-text-secondary)] hover:text-[var(--sb-text)]'
+              }`}
+            >
+              {t('modeFreeRoam')}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="title-customizer-btn"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onChangeRunConfig({ mode: 'free_roam' });
+              onOpenCustomizations();
+            }}
+            className="px-3 py-1.5 rounded-lg border border-purple-400/50 bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 font-semibold cursor-pointer"
+          >
+            {t('customTabTitle')}
+            <span className="ml-1.5 text-[10px] opacity-85">
+              ({runConfig.maxActiveSlots >= 99 ? '∞' : runConfig.maxActiveSlots}A ·{' '}
+              {runConfig.maxEffectsPerWeapon >= 99 ? '∞' : runConfig.maxEffectsPerWeapon}FX ·{' '}
+              {runConfig.maxTurrets}T)
+            </span>
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -424,7 +492,8 @@ export const RunSummaryOverlay: React.FC<RunSummaryOverlayProps> = ({
         <div className="flex items-center justify-between mb-3">
           <div>
             <div className="text-[11px] font-mono uppercase tracking-widest text-[var(--sb-accent)]">
-              {summary.operatorName} · Sector 0{summary.stageReached}/06 · Lv {summary.levelReached}
+              {summary.operatorName} · Sector {String(summary.stageReached).padStart(2, '0')}
+              {hud.gameMode === 'free_roam' ? ' ∞' : '/06'} · Lv {summary.levelReached}
             </div>
             <h2 className="text-2xl font-bold text-[var(--sb-text)]">
               Run #{summary.runNumber} — {outcomeLabel}

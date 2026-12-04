@@ -127,6 +127,11 @@ export const AUDIO_SFX_URLS: Readonly<Record<string, readonly string[]>> = {
     './assets/audio/sfx/void_bolt_intercept.mp3',
     './assets/audio/sfx/void_bolt_intercept_v2.mp3',
   ],
+  turret_shot: ['./assets/audio/sfx/turret_shot.mp3'],
+  beam_hum: ['./assets/audio/sfx/beam_hum.mp3'],
+  mortar_blast: ['./assets/audio/sfx/mortar_blast.mp3'],
+  paint_lock: ['./assets/audio/sfx/paint_lock.mp3'],
+  chaos_overclock: ['./assets/audio/sfx/chaos_overclock.mp3'],
 };
 
 /** Looks up an OST track definition cleanly by id, defaulting to Track 01. */

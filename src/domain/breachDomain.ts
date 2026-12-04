@@ -87,6 +87,7 @@ export interface EffectiveResearchProfile {
   overclockCooldownMult: number;
   bonusRerolls: number;
   fusionHealAmount: number;
+  effectStackCapBonus: number;
   overdriveUnlocked: boolean;
   extractionBonusUnlocked: boolean;
   unlockedAttackIds: ReadonlySet<string>;
@@ -243,7 +244,7 @@ const RAW_RESEARCH_NODES: readonly RawResearchDef[] = [
     parentId: 'res_fusion_repair',
     baseCost: 90,
     maxLevel: 1,
-    effectSummary: '+1 extra Reroll charge at the start of every breach run.',
+    effectSummary: '+1 extra Reroll charge per run and +1 Weapon Effect Stack Cap.',
     effectKey: 'starting_rerolls',
     effectValue: 1,
   },
@@ -821,6 +822,7 @@ export const BreachStatDomain = {
       overclockCooldownMult: Math.max(0.84, 1 - overclockCdReduction),
       bonusRerolls: Math.min(3, bonusRerolls),
       fusionHealAmount: Math.min(30, fusionHealAmount),
+      effectStackCapBonus: getLvl('res_fusion_reroll') > 0 ? 1 : 0,
       overdriveUnlocked,
       extractionBonusUnlocked,
       unlockedAttackIds,
