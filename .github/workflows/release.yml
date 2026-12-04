@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   package-web-bundle:
-    name: Build & Package Web Release
+    name: Build & Package Web Bundles
     runs-on: ubuntu-latest
 
     steps:
@@ -33,19 +33,101 @@ jobs:
       - name: Run deterministic unit tests
         run: npm test
 
-      - name: Build production bundle
-        run: npm run build
+      - name: Build & package Web, Portable, and Itchio archives
+        run: npm run package:all
 
-      - name: Package release, portable & itch archives + SHA256SUMS
-        run: node scripts/package-release.mjs --all
-
-      - name: Upload workflow artifact
+      - name: Upload web release archives
         uses: actions/upload-artifact@v4
         with:
-          name: signal-breacher-web-release
+          name: web-release-files
+          path: release/*.zip
+
+  package-android-apk:
+    name: Build & Package Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 36 SDK packages
+        run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
           path: |
-            release/*.zip
-            release/SHA256SUMS.txt
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-android-
+
+      - name: Install npm dependencies & sync Capacitor
+        run: |
+          npm ci
+          npm run android:sync
+
+      - name: Build signed release APK or installable debug APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          chmod +x android/gradlew
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/release.keystore
+            export ANDROID_KEYSTORE_PATH="$PWD/android/release.keystore"
+            (cd android && ./gradlew assembleRelease --no-daemon)
+          else
+            (cd android && ./gradlew assembleDebug --no-daemon)
+          fi
+          npm run package:android
+          rm -f android/release.keystore
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-apk
+          path: release/*.apk
+
+  publish-release:
+    name: Publish Unified Release
+    needs: [package-web-bundle, package-android-apk]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download Web & Android artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Generate unified SHA256SUMS.txt
+        working-directory: release
+        run: sha256sum *.zip *.apk > SHA256SUMS.txt
+
+      - name: Upload combined workflow bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: signal-breacher-release
+          path: release/*
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -54,4 +136,5 @@ jobs:
           generate_release_notes: true
           files: |
             release/*.zip
+            release/*.apk
             release/SHA256SUMS.txt

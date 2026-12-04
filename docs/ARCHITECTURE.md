@@ -17,12 +17,13 @@ Shaders (`src/shaders/`)     --> GLSL ES 3.00 shaders & 4 tunable presets (Obsid
 Themes (`src/themes/`)       --> CV-calibrated 4-theme registry (--sb-* tokens, GL uniforms, 2D palette)
 Decorations (`src/decorations/`) --> Orbital station props with SPR/SDF fallback & layer ordering
 Assets (`src/assets/`)       --> 37-slot asset registry, manifest codec, SpriteAtlasLoader
+Input (`src/input/`)        --> TouchControlController (drag-to-aim + 0.28s Hold-to-Overclock)
 Renderer (`src/renderer/`)   --> GLSL ES 3.00 WebGL2 instanced SDFs (512 FX slots) + Canvas 2D overlay
 Audio (`src/audio/`)         --> Music Flow 10-track OST streamer, AudioAssetBank SFX/stingers & synth fallback
 I18n (`src/i18n/`)           --> Type-safe EN/ES/FR/DE UI & Story Beat localization
-Persistence (`src/persistence/`) --> Settings, shader/music prefs, v1->v2 migration, FNV-1a Cloud Save v2
+Persistence (`src/persistence/`) --> Settings, shader/music prefs, touch mode, v1->v2 migration, Cloud Save v2
 Editor (`src/editor/`)       --> 4-tab In-Game Studio (Assets, Decor, Shaders, Sandbox) + ModPack v2
-UI (`src/ui/`)               --> Throttled (~16 Hz) React 19 HUD, modals & live decoration placement
+UI (`src/ui/`)               --> Throttled (~16 Hz) React 19 HUD, TouchHudControls & mobile-adaptive modals
 ```
 
 ---
@@ -76,8 +77,7 @@ UI (`src/ui/`)               --> Throttled (~16 Hz) React 19 HUD, modals & live 
 
 ## 5. Audio, HUD Throttling & Save Integrity
 
-- **Throttled React Snapshots**: The simulation loop runs inside `requestAnimationFrame`, whereas React HUD snapshots update at `~16 Hz` (`60ms` interval) or on state phase transitions — avoiding React reconciliation bottlenecks during 144 FPS combat.
-- **Procedural Audio (`src/audio/synthAudio.ts`)**: Generates oscillator + envelope cues directly via `AudioContext`, enforcing `35ms` chromatic scale escalation on shard pickups and `45ms` gating on scanner pulse ticks.
+- **Audio Chromatic Gate & Throttled Snapshots**: The simulation runs in `requestAnimationFrame` while React HUD snapshots throttle to `~16 Hz` (`60ms`). Audio cues enforce `35ms` chromatic pickup escalation and `45ms` scanner tick gating cleanly across sampled (`AudioAssetBank`) and procedural Web Audio outputs.
 - **Persistence & Cloud Save v2 (`src/persistence/`)**:
   - `settingsStore.ts` enforces strict `16:9` aspect containment (`fitAspect16By9`) and migrates legacy `signal_breacher_profile_v1` saves non-destructively into `v2` by computing exact `round(baseCost * 1.45^L)` refunds into `walletShards`.
   - `cloudSaveBridge.ts` wraps exported profiles in an **FNV-1a checksummed** JSON envelope, validates tampered imports, migrates `v1` envelopes automatically, and evaluates 8 roguelite Achievements.

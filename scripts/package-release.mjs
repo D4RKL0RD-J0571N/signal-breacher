@@ -183,16 +183,19 @@ function packageWebBundle(distDir, releaseDir, version) {
   return { zipName, sha256 };
 }
 
-/** Packages Android debug APK if built (`release/Signal-Breacher-v<ver>-Android-debug.apk`). */
+/** Packages signed release APK if present, otherwise falls back to installable debug APK. */
 function packageAndroidApk(releaseDir, version, required) {
-  const apkSrc = path.join(rootDir, 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
-  if (!fs.existsSync(apkSrc)) {
+  const releaseApk = path.join(rootDir, 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk');
+  const debugApk = path.join(rootDir, 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
+  const apkSrc = fs.existsSync(releaseApk) ? releaseApk : fs.existsSync(debugApk) ? debugApk : null;
+  if (!apkSrc) {
     if (required) {
-      throw new Error('Missing android/app/build/outputs/apk/debug/app-debug.apk. Build via Gradle assembleDebug first.');
+      throw new Error('Missing compiled APK under android/app/build/outputs/apk/. Run Gradle assembleRelease or assembleDebug first.');
     }
     return null;
   }
-  const outName = `Signal-Breacher-v${version}-Android-debug.apk`;
+  const suffix = apkSrc === releaseApk ? 'Android' : 'Android-debug';
+  const outName = `Signal-Breacher-v${version}-${suffix}.apk`;
   const outPath = path.join(releaseDir, outName);
   fs.copyFileSync(apkSrc, outPath);
   const { sha256, bytes } = hashFileSha256(outPath);
