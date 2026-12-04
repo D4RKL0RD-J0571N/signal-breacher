@@ -48,9 +48,9 @@ function drawSdfDecorationVector(
 ): void {
   if (kind === 'nebula_cloud') {
     const grad = ctx.createRadialGradient(0, 0, r * 0.1, 0, 0, r);
-    grad.addColorStop(0, 'rgba(56, 189, 248, 0.22)');
-    grad.addColorStop(0.55, 'rgba(99, 102, 241, 0.14)');
-    grad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    grad.addColorStop(0, 'rgba(245, 158, 11, 0.16)');
+    grad.addColorStop(0.55, 'rgba(217, 119, 6, 0.08)');
+    grad.addColorStop(1, 'rgba(17, 18, 20, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
@@ -59,8 +59,8 @@ function drawSdfDecorationVector(
   }
 
   if (kind === 'relay_pylon') {
-    ctx.strokeStyle = '#38BDF8';
-    ctx.fillStyle = 'rgba(14, 116, 144, 0.28)';
+    ctx.strokeStyle = '#E4E4E7';
+    ctx.fillStyle = 'rgba(39, 39, 42, 0.55)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(-r * 0.85, -r * 0.85);
@@ -78,7 +78,7 @@ function drawSdfDecorationVector(
   if (kind === 'nav_beacon') {
     const pulse = reducedMotion ? 0.8 : 0.45 + 0.55 * Math.sin(timeSec * 3.5);
     ctx.strokeStyle = '#F59E0B';
-    ctx.fillStyle = 'rgba(30, 41, 59, 0.72)';
+    ctx.fillStyle = 'rgba(28, 28, 32, 0.78)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     for (let v = 0; v < 8; v++) {
@@ -91,14 +91,14 @@ function drawSdfDecorationVector(
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.2, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(34, 211, 238, ${pulse})`;
+    ctx.fillStyle = `rgba(251, 191, 36, ${pulse})`;
     ctx.fill();
     return;
   }
 
   // orbital_debris
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.65)';
-  ctx.fillStyle = 'rgba(30, 41, 59, 0.55)';
+  ctx.strokeStyle = 'rgba(161, 161, 170, 0.65)';
+  ctx.fillStyle = 'rgba(36, 36, 40, 0.6)';
   ctx.lineWidth = 1.25;
   ctx.beginPath();
   ctx.moveTo(-r * 0.7, -r * 0.35);

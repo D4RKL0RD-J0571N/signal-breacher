@@ -57,6 +57,7 @@ export const FR_LOCALE: TranslationDictionary = {
 
   menuClose: 'FERMER',
   settingsLanguage: 'Langue',
+  settingsTheme: 'Thème Visuel',
   settingsMasterVolume: 'Volume Principal',
   settingsSfxVolume: 'Volume Effets',
   settingsMusicVolume: 'Volume Musique',

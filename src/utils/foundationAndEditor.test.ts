@@ -17,6 +17,12 @@ import {
   createDefaultShaderConfig,
   sanitizeShaderConfig,
 } from '../shaders/shaderConfig';
+import {
+  THEME_DEFINITIONS,
+  THEME_OPTIONS,
+  getThemeDefinition,
+  sanitizeThemeId,
+} from '../themes/themeRegistry';
 import { hexToRgbTuple, rgbToRgbaCss } from './color';
 import { clamp, fitAspect16By9, lerp, lerpAngle, normalizeAngle } from './math';
 import { LcgPrng, stepLcg } from './prng';
@@ -113,6 +119,7 @@ test('ShaderConfig presets, Decorations sanitization, and ModPack v2/v1 codec', 
 
   const jsonV2 = exportModPackJson({
     version: 2,
+    themeId: 'crimson_breach',
     assets: createEmptyAssetOverrides(),
     decorations: defaults,
     shaderConfig: createDefaultShaderConfig(),
@@ -123,6 +130,7 @@ test('ShaderConfig presets, Decorations sanitization, and ModPack v2/v1 codec', 
   if (importedV2.ok) {
     assert.equal(importedV2.kind, 'v2');
     assert.equal(importedV2.pack.musicStyle, 'retro_arcade');
+    assert.equal(importedV2.pack.themeId, 'crimson_breach');
   }
 
   const importedV1 = importModPackJson(
@@ -183,4 +191,27 @@ test('Escort Drones orient toward AEGIS-9 Core when clear and track nearby enemi
     const targetAng = Math.atan2(nearestY - dy2, nearestX - dx2);
     assert.ok(Math.abs(normalizeAngle(facingThreat - targetAng)) < 0.75);
   }
+});
+
+test('CV ThemeRegistry prevents blue-slate surface bias and separates enemy colors from Core', () => {
+  assert.equal(THEME_OPTIONS.length, 4);
+  assert.equal(sanitizeThemeId('bogus_theme'), 'carbon_amber');
+  assert.equal(sanitizeThemeId('crt_phosphor'), 'crt_phosphor');
+
+  const carbon = getThemeDefinition('carbon_amber');
+  const bgRgb = hexToRgbTuple(carbon.ui.bgVoid).map((c) => Math.round(c * 255));
+  assert.ok(Math.abs(bgRgb[2] - bgRgb[0]) <= 4, 'Default UI void background must be neutral carbon');
+
+  const shaderBg = THEME_DEFINITIONS.carbon_amber.shader.bgBaseRgb.map((c) => Math.round(c * 255));
+  assert.ok(Math.abs(shaderBg[2] - shaderBg[0]) <= 4, 'Shader backdrop base must not have blue bias');
+
+  const engine = new SignalBreacherEngine(505);
+  engine.startRun('op_conductor', false, { suppressStoryBeat: true });
+  const sqIdx = engine.spawnSpecificNode('square', 220, 220);
+  const hxIdx = engine.spawnSpecificNode('hex', 1050, 500);
+  assert.ok(sqIdx >= 0 && hxIdx >= 0);
+
+  const frame = engine.getRenderFrame();
+  assert.ok(frame.nodes.r[sqIdx] > frame.nodes.b[sqIdx], 'Swarm square shifts warm crimson off cyan');
+  assert.ok(frame.nodes.r[hxIdx] > frame.nodes.b[hxIdx], 'Armored hex shifts molten rust off indigo');
 });

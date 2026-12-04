@@ -57,6 +57,7 @@ export const EN_LOCALE: TranslationDictionary = {
 
   menuClose: 'CLOSE',
   settingsLanguage: 'Language',
+  settingsTheme: 'Color Theme',
   settingsMasterVolume: 'Master Volume',
   settingsSfxVolume: 'SFX Volume',
   settingsMusicVolume: 'Music Volume',

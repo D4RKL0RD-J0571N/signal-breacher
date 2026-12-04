@@ -12,6 +12,7 @@ import {
   sanitizeShaderConfig,
   type ShaderConfig,
 } from '../shaders/shaderConfig';
+import { sanitizeThemeId, type ThemeId } from '../themes/themeRegistry';
 import { fitAspect16By9 } from '../utils/math';
 import {
   resolveBrowserStorage,
@@ -41,6 +42,7 @@ export interface GameSettings {
   viewMode: ViewMode;
   artMode: ArtRenderMode;
   shaderConfig: ShaderConfig;
+  themeId: ThemeId;
 }
 
 export interface KeyBindings {
@@ -103,6 +105,7 @@ export function createDefaultSettings(): GameSettings {
     viewMode: 'standard',
     artMode: 'nanobanana_sprites',
     shaderConfig: createDefaultShaderConfig(),
+    themeId: 'carbon_amber',
   };
 }
 
@@ -173,6 +176,7 @@ export function sanitizeSettings(raw: Partial<GameSettings> | undefined): GameSe
     viewMode: raw.viewMode === 'theater' ? 'theater' : 'standard',
     artMode: raw.artMode === 'procedural_sdf' ? 'procedural_sdf' : 'nanobanana_sprites',
     shaderConfig: sanitizeShaderConfig(raw.shaderConfig),
+    themeId: sanitizeThemeId(raw.themeId),
   };
 }
 

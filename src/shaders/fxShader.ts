@@ -69,6 +69,8 @@ in float vFxKind;
 
 uniform float uTimeSec;
 uniform float uGlowBoost;
+uniform vec3 uReticlePrimary;
+uniform vec3 uReticleSecondary;
 
 out vec4 fragColor;
 
@@ -128,13 +130,13 @@ void main() {
 
   float centerDot = (1.0 - smoothstep(2.2, 3.6, dist)) * 0.95;
 
-  vec3 amber = vec3(0.961, 0.620, 0.043);
-  vec3 cyan = vec3(0.133, 0.827, 0.933);
-  vec3 coreCol = vec3(0.878, 0.949, 0.996);
+  vec3 vacRingCol = uReticleSecondary;
+  vec3 scanCol = uReticlePrimary;
+  vec3 coreCol = mix(uReticleSecondary, vec3(1.0), 0.45);
 
   vec3 accumRgb =
-    amber * vacRing +
-    cyan * (scanFill + scanRim) +
+    vacRingCol * vacRing * 0.75 +
+    scanCol * (scanFill + scanRim) +
     coreCol * centerDot;
   float totalA = clamp(vacRing + scanFill + scanRim + centerDot, 0.0, 1.0) * vColorAlpha.a;
   if (totalA <= 0.002) discard;

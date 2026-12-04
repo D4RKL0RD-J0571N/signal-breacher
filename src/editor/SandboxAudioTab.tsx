@@ -33,8 +33,8 @@ export const SandboxAudioTab: React.FC<SandboxAudioTabProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="p-3 rounded-lg border border-cyan-500/30 bg-slate-900/75 space-y-3">
-        <div className="font-mono text-[11px] font-bold text-cyan-300 uppercase tracking-wider">
+      <div className="p-3 rounded-lg border border-[var(--sb-border-accent)] bg-[var(--sb-surface-alt)] space-y-3">
+        <div className="font-mono text-[11px] font-bold text-[var(--sb-accent)] uppercase tracking-wider">
           {t('settingsMusicStyle')}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -47,8 +47,8 @@ export const SandboxAudioTab: React.FC<SandboxAudioTabProps> = ({
               onClick={() => onChangeMusicStyle(s.id)}
               className={`px-3 py-2 rounded-lg border font-mono text-xs font-bold cursor-pointer ${
                 musicStyle === s.id
-                  ? 'border-amber-400 bg-amber-400/20 text-amber-200'
-                  : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500'
+                  ? 'border-[var(--sb-accent)] bg-[var(--sb-secondary-soft)] text-[var(--sb-accent)]'
+                  : 'border-[var(--sb-border)] bg-[var(--sb-bg)] text-[var(--sb-text-secondary)] hover:border-[var(--sb-text-muted)]'
               }`}
             >
               {s.label}
@@ -58,8 +58,8 @@ export const SandboxAudioTab: React.FC<SandboxAudioTabProps> = ({
 
         <label className="block space-y-1.5">
           <div className="flex justify-between font-mono text-[11px]">
-            <span className="text-slate-300">{t('settingsMusicVolume')}</span>
-            <span className="text-cyan-300 tabular-nums">{Math.round(musicVolume * 100)}%</span>
+            <span className="text-[var(--sb-text-secondary)]">{t('settingsMusicVolume')}</span>
+            <span className="text-[var(--sb-accent)] tabular-nums">{Math.round(musicVolume * 100)}%</span>
           </div>
           <input
             type="range"
@@ -73,14 +73,14 @@ export const SandboxAudioTab: React.FC<SandboxAudioTabProps> = ({
         </label>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="font-mono text-[10px] text-slate-400 mr-1">Preview Mood:</span>
+          <span className="font-mono text-[10px] text-[var(--sb-text-muted)] mr-1">Preview Mood:</span>
           {moods.map((m) => (
             <button
               key={m}
               type="button"
               tabIndex={-1}
               onClick={() => onPreviewMood(m)}
-              className="px-2.5 py-1 rounded border border-slate-700 bg-slate-800 hover:border-cyan-400/50 font-mono text-[10px] uppercase text-slate-200 cursor-pointer"
+              className="px-2.5 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-elevated)] hover:border-[var(--sb-accent)] font-mono text-[10px] uppercase text-[var(--sb-text)] cursor-pointer"
             >
               {m}
             </button>
@@ -88,7 +88,7 @@ export const SandboxAudioTab: React.FC<SandboxAudioTabProps> = ({
         </div>
       </div>
 
-      <div className="p-3 rounded-lg border border-purple-500/30 bg-slate-900/75 space-y-2.5">
+      <div className="p-3 rounded-lg border border-purple-500/30 bg-[var(--sb-surface-alt)] space-y-2.5">
         <div className="font-mono text-[11px] font-bold text-purple-300 uppercase tracking-wider">
           Live Effects &amp; Swarm Sandbox
         </div>
@@ -97,7 +97,7 @@ export const SandboxAudioTab: React.FC<SandboxAudioTabProps> = ({
             type="button"
             tabIndex={-1}
             onClick={() => onTriggerSandbox('shockwave')}
-            className="px-3 py-2 rounded-lg border border-cyan-400/45 bg-cyan-500/15 hover:bg-cyan-500/25 font-mono text-[11px] text-cyan-200 cursor-pointer"
+            className="px-3 py-2 rounded-lg border border-[var(--sb-border-accent)] bg-[var(--sb-secondary-soft)] hover:opacity-90 font-mono text-[11px] text-[var(--sb-accent)] cursor-pointer"
           >
             Test Shockwave
           </button>
@@ -129,7 +129,7 @@ export const SandboxAudioTab: React.FC<SandboxAudioTabProps> = ({
           </button>
         </div>
         {!isActiveRun && (
-          <div className="text-[10px] font-mono text-slate-500">
+          <div className="text-[10px] font-mono text-[var(--sb-text-muted)]">
             Start a run to spawn live Galaga wings and Void Bolts in the arena.
           </div>
         )}

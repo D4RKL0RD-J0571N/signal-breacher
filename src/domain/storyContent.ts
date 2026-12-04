@@ -68,7 +68,7 @@ const RELAY_SPEAKER: SpeakerMeta = {
   speakerId: 'relay_ai',
   callsign: 'AEGIS-9 // CORE AI',
   portraitSlot: 'relay_ai_portrait',
-  accentHex: '#22D3EE',
+  accentHex: '#F59E0B',
 };
 
 const ENEMY_SPEAKERS: Record<'elite_aegis' | 'elite_vortex' | 'boss_nullifier', SpeakerMeta> = {
@@ -76,7 +76,7 @@ const ENEMY_SPEAKERS: Record<'elite_aegis' | 'elite_vortex' | 'boss_nullifier', 
     speakerId: 'elite_aegis',
     callsign: 'AEGIS WARDEN // VANGUARD',
     portraitSlot: 'elite_aegis',
-    accentHex: '#818CF8',
+    accentHex: '#E11D48',
   },
   elite_vortex: {
     speakerId: 'elite_vortex',

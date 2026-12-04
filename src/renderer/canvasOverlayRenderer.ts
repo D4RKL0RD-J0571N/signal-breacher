@@ -1,6 +1,7 @@
 import { kindNumToAssetSlot } from '../assets/assetPackRegistry';
 import type { SpriteAtlasLoader } from '../assets/spriteAtlasLoader';
 import { renderDecorations } from '../decorations/decorationRenderer';
+import { getThemeDefinition } from '../themes/themeRegistry';
 import { rgbToRgbaCss } from '../utils/color';
 import {
   ARENA_HEIGHT,
@@ -41,6 +42,7 @@ export class CanvasOverlayRenderer {
 
     const useSprites = options.artMode === 'nanobanana_sprites' && Boolean(spriteAtlas);
     const showDecor = options.showDecorations !== false && Boolean(options.decorations?.length);
+    const theme = getThemeDefinition(options.themeId);
 
     if (includeFallbackArena) {
       this.drawFallbackArena(ctx, frame, options);
@@ -88,7 +90,7 @@ export class CanvasOverlayRenderer {
 
       ctx.beginPath();
       ctx.arc(frame.coreX, frame.coreY, frame.coreRadius + 9, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+      ctx.strokeStyle = 'rgba(161, 161, 170, 0.18)';
       ctx.lineWidth = 3;
       ctx.stroke();
 
@@ -100,14 +102,14 @@ export class CanvasOverlayRenderer {
         -Math.PI * 0.5,
         -Math.PI * 0.5 + Math.PI * 2 * coreRatio
       );
-      ctx.strokeStyle = critical ? '#F43F5E' : '#22D3EE';
+      ctx.strokeStyle = critical ? theme.arena.threatBoss : theme.arena.coreRing;
       ctx.lineWidth = 3;
       ctx.stroke();
 
       if (frame.coreShieldTimer > 0) {
         ctx.beginPath();
         ctx.arc(frame.coreX, frame.coreY, frame.coreRadius + 16, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(103, 232, 249, 0.72)';
+        ctx.strokeStyle = theme.arena.coreShield;
         ctx.lineWidth = 2;
         ctx.stroke();
       }
@@ -237,7 +239,7 @@ export class CanvasOverlayRenderer {
       if (hp < 0.99) {
         ctx.beginPath();
         ctx.arc(nx, ny, Math.max(4, nr * 0.56), -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * hp);
-        ctx.strokeStyle = 'rgba(224, 242, 254, 0.78)';
+        ctx.strokeStyle = 'rgba(244, 244, 245, 0.82)';
         ctx.lineWidth = 2;
         ctx.stroke();
       }
@@ -245,20 +247,22 @@ export class CanvasOverlayRenderer {
       if (nodes.isElite[i]) {
         ctx.beginPath();
         ctx.arc(nx, ny, 115, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(129, 140, 248, 0.16)';
+        ctx.strokeStyle = 'rgba(244, 63, 94, 0.22)';
         ctx.setLineDash([6, 6]);
         ctx.lineWidth = 1.25;
         ctx.stroke();
         ctx.setLineDash([]);
       }
 
-      // Status indicators
+      // Status indicators (subtle elemental arcs/pips that preserve silhouette readability)
       if (nodes.shocked[i]) {
         ctx.beginPath();
-        ctx.arc(nx, ny, nr + 4, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(103, 232, 249, 0.75)';
-        ctx.lineWidth = 1.4;
+        ctx.setLineDash([4, 6]);
+        ctx.arc(nx, ny, nr + 3, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.55)';
+        ctx.lineWidth = 1.15;
         ctx.stroke();
+        ctx.setLineDash([]);
       }
       if (nodes.burning[i]) {
         ctx.beginPath();
@@ -288,19 +292,19 @@ export class CanvasOverlayRenderer {
       if (frame.bossShielded) {
         ctx.beginPath();
         ctx.arc(frame.bossX, frame.bossY, 44, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(129, 140, 248, 0.82)';
+        ctx.strokeStyle = 'rgba(244, 63, 94, 0.82)';
         ctx.lineWidth = 3;
         ctx.stroke();
       } else if (frame.bossExposed) {
         ctx.beginPath();
         ctx.arc(frame.bossX, frame.bossY, 46, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(103, 232, 249, 0.9)';
+        ctx.strokeStyle = theme.arena.reticlePrimary;
         ctx.setLineDash([6, 4]);
         ctx.lineWidth = 2.5;
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.font = '700 10px ui-monospace, monospace';
-        ctx.fillStyle = '#67E8F9';
+        ctx.fillStyle = theme.arena.reticlePrimary;
         ctx.textAlign = 'center';
         ctx.fillText('EXPOSED (1.6x)', frame.bossX, frame.bossY - 52);
       }
@@ -360,7 +364,7 @@ export class CanvasOverlayRenderer {
       ctx.beginPath();
       ctx.moveTo(noseX, noseY);
       ctx.lineTo(tipX, tipY);
-      ctx.strokeStyle = 'rgba(103, 232, 249, 0.68)';
+      ctx.strokeStyle = theme.arena.droneFriendly;
       ctx.lineWidth = 1.6;
       ctx.stroke();
     }
@@ -375,7 +379,7 @@ export class CanvasOverlayRenderer {
         -Math.PI * 0.5,
         -Math.PI * 0.5 + Math.PI * 2 * frame.overclockReadyRatio
       );
-      ctx.strokeStyle = 'rgba(34, 211, 238, 0.78)';
+      ctx.strokeStyle = theme.arena.reticlePrimary;
       ctx.lineWidth = 2;
       ctx.stroke();
     }
@@ -388,7 +392,7 @@ export class CanvasOverlayRenderer {
       ctx.textBaseline = 'middle';
       for (let i = 0; i < fts.count; i++) {
         ctx.globalAlpha = fts.alpha[i];
-        ctx.fillStyle = '#07090E';
+        ctx.fillStyle = theme.ui.bgVoid;
         ctx.fillText(fts.text[i], fts.x[i] + 1, fts.y[i] + 1);
         ctx.fillStyle = fts.color[i];
         ctx.fillText(fts.text[i], fts.x[i], fts.y[i]);
@@ -402,18 +406,18 @@ export class CanvasOverlayRenderer {
     if (options.showShortsSafeGuide) {
       const corridorW = Math.round((ARENA_HEIGHT * 9) / 16);
       const x0 = (ARENA_WIDTH - corridorW) * 0.5;
-      ctx.fillStyle = 'rgba(7, 9, 14, 0.42)';
+      ctx.fillStyle = 'rgba(10, 10, 12, 0.42)';
       ctx.fillRect(0, 0, x0, ARENA_HEIGHT);
       ctx.fillRect(x0 + corridorW, 0, x0, ARENA_HEIGHT);
 
       ctx.setLineDash([6, 4]);
-      ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
+      ctx.strokeStyle = theme.arena.reticlePrimary;
       ctx.lineWidth = 1.5;
       ctx.strokeRect(x0 + 0.5, 0.5, corridorW - 1, ARENA_HEIGHT - 1);
       ctx.setLineDash([]);
 
       ctx.font = '600 10px ui-monospace, monospace';
-      ctx.fillStyle = 'rgba(103, 232, 249, 0.8)';
+      ctx.fillStyle = theme.arena.reticlePrimary;
       ctx.textAlign = 'center';
       ctx.fillText(`9:16 SHORTS SAFE ZONE (${corridorW}px)`, ARENA_WIDTH * 0.5, ARENA_HEIGHT - 14);
     }
@@ -426,15 +430,16 @@ export class CanvasOverlayRenderer {
     frame: EngineRenderFrame,
     options: RenderVisualOptions
   ): void {
-    ctx.fillStyle = options.highContrastGrid ? '#07090E' : '#0B0E14';
+    const theme = getThemeDefinition(options.themeId);
+    ctx.fillStyle = options.highContrastGrid ? theme.ui.bgVoid : theme.ui.bgSurface;
     ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
 
     ctx.save();
     ctx.translate(frame.shakeX, frame.shakeY);
 
     ctx.strokeStyle = options.highContrastGrid
-      ? 'rgba(148, 163, 184, 0.14)'
-      : 'rgba(148, 163, 184, 0.06)';
+      ? 'rgba(161, 161, 170, 0.14)'
+      : 'rgba(161, 161, 170, 0.06)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let x = 0; x <= ARENA_WIDTH; x += 40) {
@@ -459,8 +464,8 @@ export class CanvasOverlayRenderer {
       ctx.beginPath();
       if (kind === 0) {
         ctx.rect(-r * 0.86, -r * 0.86, r * 1.72, r * 1.72);
-        ctx.fillStyle = 'rgba(34, 211, 238, 0.25)';
-        ctx.strokeStyle = '#67E8F9';
+        ctx.fillStyle = 'rgba(225, 29, 72, 0.28)';
+        ctx.strokeStyle = theme.arena.threatPrimary;
       } else if (kind === 1) {
         for (let v = 0; v < 6; v++) {
           const a = (v * Math.PI) / 3;
@@ -468,8 +473,8 @@ export class CanvasOverlayRenderer {
           else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
         }
         ctx.closePath();
-        ctx.fillStyle = 'rgba(49, 46, 129, 0.72)';
-        ctx.strokeStyle = '#818CF8';
+        ctx.fillStyle = 'rgba(234, 88, 12, 0.36)';
+        ctx.strokeStyle = theme.arena.threatHeavy;
       } else if (kind === 2) {
         for (let v = 0; v < 3; v++) {
           const a = (v * Math.PI * 2) / 3;
@@ -478,7 +483,7 @@ export class CanvasOverlayRenderer {
         }
         ctx.closePath();
         ctx.fillStyle = 'rgba(245, 158, 11, 0.28)';
-        ctx.strokeStyle = '#FDE68A';
+        ctx.strokeStyle = theme.arena.threatHarvester;
       } else if (kind === 5) {
         for (let v = 0; v < 8; v++) {
           const a = (v * Math.PI) / 4;
@@ -488,8 +493,8 @@ export class CanvasOverlayRenderer {
         ctx.closePath();
         ctx.fillStyle = nodes.isBoss[i]
           ? 'rgba(244, 63, 94, 0.35)'
-          : 'rgba(34, 211, 238, 0.28)';
-        ctx.strokeStyle = nodes.isBoss[i] ? '#FDA4AF' : '#67E8F9';
+          : 'rgba(245, 158, 11, 0.28)';
+        ctx.strokeStyle = nodes.isBoss[i] ? theme.arena.threatBoss : theme.arena.coreRing;
       } else {
         ctx.moveTo(0, -r);
         ctx.lineTo(r, 0);
@@ -582,22 +587,22 @@ export class CanvasOverlayRenderer {
       ctx.setLineDash([5, 5]);
       ctx.beginPath();
       ctx.arc(frame.cursorX, frame.cursorY, frame.vacuumRadius, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(245, 158, 11, 0.42)';
+      ctx.strokeStyle = theme.arena.reticleSecondary;
       ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.setLineDash([]);
 
       ctx.beginPath();
       ctx.arc(frame.cursorX, frame.cursorY, frame.scannerRadius, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(34, 211, 238, 0.06)';
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.05)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
+      ctx.strokeStyle = theme.arena.reticlePrimary;
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
       ctx.beginPath();
       ctx.arc(frame.cursorX, frame.cursorY, 3, 0, Math.PI * 2);
-      ctx.fillStyle = '#E0F2FE';
+      ctx.fillStyle = theme.arena.coreRing;
       ctx.fill();
     }
 

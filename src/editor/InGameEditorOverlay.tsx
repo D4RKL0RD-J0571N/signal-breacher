@@ -4,6 +4,7 @@ import type { MusicMood, MusicStyleId } from '../audio/musicEngine';
 import type { DecorationKind, DecorationProp } from '../decorations/decorationRegistry';
 import { useI18n } from '../i18n/i18n';
 import type { ShaderConfig } from '../shaders/shaderConfig';
+import type { ThemeId } from '../themes/themeRegistry';
 import { AssetEditorTab } from './AssetEditorTab';
 import { DecorationEditorTab } from './DecorationEditorTab';
 import { SandboxAudioTab } from './SandboxAudioTab';
@@ -13,6 +14,7 @@ import { exportModPackJson, importModPackJson, type StudioModPackV2 } from './mo
 export type StudioTabId = 'assets' | 'decorations' | 'shaders' | 'sandbox';
 
 interface InGameEditorOverlayProps {
+  themeId: ThemeId;
   artMode: ArtRenderMode;
   assetOverrides: AssetPackOverrides;
   decorations: DecorationProp[];
@@ -22,6 +24,7 @@ interface InGameEditorOverlayProps {
   musicVolume: number;
   isActiveRun: boolean;
   getSlotSrc: (slotId: AssetSlotId) => string | null;
+  onChangeThemeId: (id: ThemeId) => void;
   onChangeArtMode: (mode: ArtRenderMode) => void;
   onUpdateAssetOverrides: (next: AssetPackOverrides) => void;
   onUpdateDecorations: (next: DecorationProp[]) => void;
@@ -37,6 +40,7 @@ interface InGameEditorOverlayProps {
 }
 
 export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
+  themeId,
   artMode,
   assetOverrides,
   decorations,
@@ -46,6 +50,7 @@ export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
   musicVolume,
   isActiveRun,
   getSlotSrc,
+  onChangeThemeId,
   onChangeArtMode,
   onUpdateAssetOverrides,
   onUpdateDecorations,
@@ -73,15 +78,16 @@ export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
 
   return (
     <div
-      className="absolute inset-0 z-40 flex items-center justify-center bg-[#07090E]/90 p-4 select-none"
+      className="absolute inset-0 z-40 flex items-center justify-center p-4 select-none"
+      style={{ backgroundColor: 'color-mix(in srgb, var(--sb-bg) 88%, transparent)' }}
       data-testid="studio-editor-overlay"
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="w-full max-w-4xl max-h-[92%] flex flex-col rounded-xl border border-cyan-400/30 bg-[#0B0E14] shadow-2xl overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 border-b border-slate-800">
+      <div className="w-full max-w-4xl max-h-[92%] flex flex-col rounded-xl border border-[var(--sb-border-accent)] bg-[var(--sb-surface)] shadow-2xl overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 border-b border-[var(--sb-border)] bg-[var(--sb-bg)]">
           <div>
-            <h2 className="text-base font-bold font-mono text-cyan-300">{t('studioTitle')}</h2>
-            <p className="text-[11px] text-slate-400">{t('studioSubtitle')}</p>
+            <h2 className="text-base font-bold font-mono text-[var(--sb-accent)]">{t('studioTitle')}</h2>
+            <p className="text-[11px] text-[var(--sb-text-muted)]">{t('studioSubtitle')}</p>
           </div>
           <div className="flex items-center gap-1.5">
             {tabs.map((item) => (
@@ -93,8 +99,8 @@ export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
                 onClick={() => setTab(item.id)}
                 className={`px-2.5 py-1 rounded border font-mono text-[11px] font-semibold cursor-pointer ${
                   tab === item.id
-                    ? 'border-cyan-400 bg-cyan-400/20 text-cyan-200'
-                    : 'border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-500'
+                    ? 'border-[var(--sb-accent)] bg-[var(--sb-secondary-soft)] text-[var(--sb-accent)]'
+                    : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)] text-[var(--sb-text-secondary)] hover:border-[var(--sb-text-muted)]'
                 }`}
               >
                 {item.label}
@@ -105,14 +111,14 @@ export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
               tabIndex={-1}
               data-testid="studio-close-btn"
               onClick={onClose}
-              className="ml-2 px-3 py-1 rounded border border-slate-700 bg-slate-900 hover:border-cyan-400/50 text-slate-200 text-xs font-mono cursor-pointer"
+              className="ml-2 px-3 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-accent)] text-[var(--sb-text)] text-xs font-mono cursor-pointer"
             >
               {t('menuClose')}
             </button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto sb-scroll p-5 space-y-5 text-xs text-slate-200">
+        <div className="flex-1 overflow-y-auto sb-scroll p-5 space-y-5 text-xs text-[var(--sb-text)]">
           {tab === 'assets' && (
             <AssetEditorTab
               artMode={artMode}
@@ -136,7 +142,9 @@ export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
 
           {tab === 'shaders' && (
             <ShaderFxEditorTab
+              themeId={themeId}
               shaderConfig={shaderConfig}
+              onChangeThemeId={onChangeThemeId}
               onChangeShaderConfig={onChangeShaderConfig}
             />
           )}
@@ -153,9 +161,9 @@ export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
             />
           )}
 
-          <div className="pt-3 border-t border-slate-800 space-y-2">
+          <div className="pt-3 border-t border-[var(--sb-border)] space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[11px] text-cyan-300 uppercase tracking-wider">
+              <span className="font-mono text-[11px] text-[var(--sb-accent)] uppercase tracking-wider">
                 Mod Pack v2 / Asset Manifest JSON
               </span>
               <button
@@ -168,12 +176,13 @@ export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
                     decorations,
                     shaderConfig,
                     musicStyle,
+                    themeId,
                   });
                   setManifestText(json);
                   void navigator.clipboard?.writeText(json);
                   setStatusMsg({ ok: true, text: 'Exported Mod Pack v2 JSON to box & clipboard.' });
                 }}
-                className="px-2.5 py-1 rounded border border-cyan-400/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-200 font-mono text-[10px] cursor-pointer"
+                className="px-2.5 py-1 rounded border border-[var(--sb-border-accent)] bg-[var(--sb-secondary-soft)] hover:opacity-90 text-[var(--sb-accent)] font-mono text-[10px] cursor-pointer"
               >
                 {t('studioModExport')}
               </button>
@@ -183,7 +192,7 @@ export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
               value={manifestText}
               onChange={(e) => setManifestText(e.target.value)}
               placeholder="Paste Studio Mod Pack v2 JSON or legacy v1 Asset Manifest JSON..."
-              className="w-full rounded border border-slate-800 bg-[#07090E] p-2 font-mono text-[10px] text-slate-300 sb-scroll"
+              className="w-full rounded border border-[var(--sb-border)] bg-[var(--sb-bg)] p-2 font-mono text-[10px] text-[var(--sb-text-secondary)] sb-scroll"
             />
             <div className="flex items-center justify-between gap-2">
               <button
@@ -204,7 +213,7 @@ export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
                     setStatusMsg({ ok: false, text: res.error });
                   }
                 }}
-                className="px-3 py-1 rounded bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-[11px] cursor-pointer"
+                className="px-3 py-1 rounded bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] text-[var(--sb-accent-contrast)] font-bold text-[11px] cursor-pointer"
               >
                 {t('studioModImport')}
               </button>

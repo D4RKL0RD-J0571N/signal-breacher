@@ -15,6 +15,7 @@ import {
   sanitizeShaderConfig,
   type ShaderConfig,
 } from '../shaders/shaderConfig';
+import { sanitizeThemeId, type ThemeId } from '../themes/themeRegistry';
 import { safeReadJson, safeWriteJson, type MinimalStorage } from '../utils/storage';
 
 export const DECORATIONS_STORAGE_KEY = 'signal_breacher_decorations_v1';
@@ -25,6 +26,7 @@ export interface StudioModPackV2 {
   decorations: DecorationProp[];
   shaderConfig: ShaderConfig;
   musicStyle: MusicStyleId;
+  themeId?: ThemeId;
 }
 
 /** Loads persisted orbital decorations or defaults when absent/invalid. */
@@ -49,6 +51,7 @@ export function exportModPackJson(pack: StudioModPackV2): string {
     decorations: sanitizeDecorations(pack.decorations),
     shaderConfig: sanitizeShaderConfig(pack.shaderConfig),
     musicStyle: sanitizeMusicStyle(pack.musicStyle),
+    themeId: sanitizeThemeId(pack.themeId),
   };
   return JSON.stringify(normalized, null, 2);
 }
@@ -90,6 +93,7 @@ export function importModPackJson(
       decorations: obj.decorations ? sanitizeDecorations(obj.decorations) : undefined,
       shaderConfig: obj.shaderConfig ? sanitizeShaderConfig(obj.shaderConfig) : createDefaultShaderConfig(),
       musicStyle: obj.musicStyle ? sanitizeMusicStyle(obj.musicStyle) : undefined,
+      themeId: obj.themeId ? sanitizeThemeId(obj.themeId) : undefined,
     },
   };
 }

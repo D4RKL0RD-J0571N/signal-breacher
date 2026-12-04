@@ -14,6 +14,7 @@ Domain (`src/domain/`)       --> Zero DOM/React pure rules, recipes, DAG lattice
 Effects (`src/effects/`)     --> 0-GC EffectsManager (256 particles, 64 shockwaves, 96 arcs, trauma, hitstop)
 Engine (`src/engine/`)       --> Fixed-step simulation, LCG PRNG, 0-GC pools, Escort/Swarm AI, SoA views
 Shaders (`src/shaders/`)     --> GLSL ES 3.00 shaders & 4 tunable presets (Obsidian, Neon, CRT, Void)
+Themes (`src/themes/`)       --> CV-calibrated 4-theme registry (--sb-* tokens, GL uniforms, 2D palette)
 Decorations (`src/decorations/`) --> Orbital station props with SPR/SDF fallback & layer ordering
 Assets (`src/assets/`)       --> 37-slot asset registry, manifest codec, SpriteAtlasLoader
 Renderer (`src/renderer/`)   --> GLSL ES 3.00 WebGL2 instanced SDFs (512 FX slots) + Canvas 2D overlay
@@ -58,7 +59,7 @@ UI (`src/ui/`)               --> Throttled (~16 Hz) React 19 HUD, modals & live 
 
 2. **Procedural Vector SDF Mode (`artMode: 'procedural_sdf'`)**
    - Renders `<= 3` GPU draw calls using custom `GLSL ES 3.00` instanced Signed Distance Field shaders with premultiplied alpha blending:
-     - Pass 1: Fullscreen obsidian `40px` vector grid (`#0B0E14` / `#07090E` High-Contrast) + radial Breach Core glow.
+     - Pass 1: Theme-driven fullscreen vector grid (`Command Carbon #0E0F11 / #151619` by default) + radial Breach Core glow.
      - Pass 2: Instanced SDF shapes (Squares, Hexagons, Triangles, Diamonds, Breach Core, Boss Sovereign, Projectiles/Mines) with crisp inner cores, rims, and shock/damage tinting.
      - Pass 3: Instanced FX primitives (expanding shockwaves, chain-lightning segments, cursor reticle).
    - Automatic full **Canvas 2D Fallback** engages seamlessly when WebGL2 context creation is unavailable.

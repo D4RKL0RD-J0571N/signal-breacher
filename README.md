@@ -11,7 +11,7 @@
 [![React 19](https://img.shields.io/badge/React-19-22D3EE?style=for-the-badge&logo=react&logoColor=white)](https://react.dev/)
 [![TypeScript 5.7](https://img.shields.io/badge/TypeScript-5.7_Strict-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![WebGL2](https://img.shields.io/badge/WebGL2-GLSL_ES_3.00_SDF-0EA5E9?style=for-the-badge&logo=webgl&logoColor=white)](#system-architecture)
-[![Tests](https://img.shields.io/badge/Tests-24%2F24_node%3Atest-10B981?style=for-the-badge&logo=node.js&logoColor=white)](#verification--quality)
+[![Tests](https://img.shields.io/badge/Tests-25%2F25_node%3Atest-10B981?style=for-the-badge&logo=node.js&logoColor=white)](#verification--quality)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
 
 </div>
@@ -33,9 +33,9 @@ Under the hood, Signal Breacher runs a **dual visual pipeline** that lets player
 | **Core Defense & Swarm AI** | `1280 × 720` (`16:9`) tactical orbital arena around **Relay Station AEGIS-9**, 6 wave stages with localized **Story Beats** & Level-Up comms (`EN/ES/FR/DE`), *Galaga*-style squadron arcs/holds/dives, smooth shortest-arc heading & Core-facing Escort Drone AI, interceptable **Void Plasma Bolts**, Stage 3 Extraction, and 3-phase **Nullifier Sovereign** boss fight. |
 | **Modular Arsenal & Irreversible Fusion** | **8 base weapons**, **6 passive modifiers**, elemental payloads (`Shock`, `Freeze`, `Fire`, `Corruption` armor shred), constrained **4 Active / 2 Passive** slots, and **5 Curated Evolutions + Generic Hybrid Fusions** built via the mid-run Fusion Lab. |
 | **Dual Art & Orbital Decorations** | Toggle instantaneously between the **37-slot NanoBanana Sprite Pack** (`public/assets/nanobanana/*.png`) and procedural **GLSL ES 3.00 Instanced SDF Shaders** (`<= 3` GPU draw calls), enriched with layered orbital props (`Relay Pylons`, `Nav Beacons`, `Hull Debris`, `Nebula Wisps`) supporting `below_grid`/`above_grid` placement and `SPR`/`SDF` parity. |
-| **4-Tab In-Game Studio & Shaders** | Live in-game editor uniting **Assets (`37` slots)**, **Decorations** (live click-to-place stage cursor & transform sliders), **Shaders & FX** (4 presets: `Obsidian Default`, `Neon Overdrive`, `Retro CRT`, `Deep Void` + custom uniforms), **Audio & Sandbox** (3 procedural music styles, mood previews, combat FX triggers), and unified **Mod Pack v2** JSON export/import (backward-compatible with `v1` manifests). |
+| **4-Tab In-Game Studio & Themes** | Live in-game editor uniting **Assets (`37` bespoke PNG slots, `0` placeholders)**, **Decorations** (live click-to-place stage cursor & transform sliders), **Shaders & Themes** (4 CV-calibrated color themes: `Command Carbon`, `Orbital Aerospace`, `Red Alert Reactor`, `Phosphor Terminal` + 4 GLSL presets & custom uniforms), **Audio & Sandbox** (3 procedural music styles, mood previews, combat FX triggers), and unified **Mod Pack v2** JSON export/import. |
 | **4 Asymmetric Operators & 20-Node Lattice** | Play as **VEX**, **KARA**, **ZERO**, or **BASTION** — each with distinct build rules and drawbacks — paired with a persistent **20-node Radial Research Lattice** (`1.45^L` cost scaling) and **Discovery Codex**. |
-| **Zero-GC Engine, Effects, Music & Cloud v2** | Deterministic 32-bit LCG PRNG, **240-slot Shard Pool** + **256-slot GPU Particle Pool**, `35ms` chromatic SFX + 3-style reactive `MusicEngine` (`Cyber Synthwave`, `Retro Arcade`, `Deep Ambient`), `~16 Hz` throttled React HUD updates, `24/24` `node:test` specs, and **FNV-1a checksummed** Cloud Save v2. |
+| **Zero-GC Engine, Effects, Music & Cloud v2** | Deterministic 32-bit LCG PRNG, **240-slot Shard Pool** + **256-slot GPU Particle Pool**, `35ms` chromatic SFX + 3-style reactive `MusicEngine` (`Cyber Synthwave`, `Retro Arcade`, `Deep Ambient`), `~16 Hz` throttled React HUD updates, `25/25` `node:test` specs, and **FNV-1a checksummed** Cloud Save v2. |
 
 ---
 
@@ -58,7 +58,7 @@ Under the hood, Signal Breacher runs a **dual visual pipeline** that lets player
     <td width="50%" align="center">
       <img src="docs/images/screen-assets-replacer.png" alt="Art Asset Replacer Studio" width="100%" />
       <br />
-      <sub><strong>Art Asset Replacer Studio</strong> — Live global pipeline switch plus per-slot image upload, URL override, <code>Force SDF</code>, and JSON manifest import/export across 31 slots.</sub>
+      <sub><strong>Art Asset Replacer Studio</strong> — Live global pipeline switch plus per-slot image upload, URL override, <code>Force SDF</code>, and JSON manifest import/export across all 37 slots.</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/images/screen-research-codex.png" alt="20-Node Radial Research Lattice" width="100%" />
@@ -82,7 +82,7 @@ flowchart LR
     Engine -->|SoA RenderFrame| C2D["CanvasOverlayRenderer<br/>(2D Telemetry + Fallback)"]
     Engine -->|Throttled ~16Hz| HUD["React 19 HUD & Overlays<br/>(Title / Draft / Fusion / Studio)"]
 
-    Studio["Art Asset Replacer Studio<br/>(31 Slots + JSON Manifest)"] -->|Overrides| Atlas["SpriteAtlasLoader<br/>(Edge-BFS Keying Cache)"]
+    Studio["In-Game Studio<br/>(37 Slots, Decor, Shaders & Themes)"] -->|Overrides| Atlas["SpriteAtlasLoader<br/>(Edge-BFS Keying Cache)"]
     Atlas -->|Active Sprites| C2D
     HUD -->|SPR / SDF Toggle| Mode{artMode}
     Mode -->|nanobanana_sprites| Atlas
@@ -171,13 +171,13 @@ npm run dev
 
 Every push and pull request to `main` runs automated verification via [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 - **`tsc --noEmit`**: Zero TypeScript errors under strict mode.
-- **`24/24` Deterministic Unit Tests** across `6` test suites:
+- **`25/25` Deterministic Unit Tests** across `6` test suites:
   - [`src/domain/breachDomain.test.ts`](src/domain/breachDomain.test.ts) — 20-node DAG integrity, `1.45^L` cost scaling, XP & fusion validation
   - [`src/domain/storyAndSwarm.test.ts`](src/domain/storyAndSwarm.test.ts) — Sector 1–6 Story Beats, pause gate, Galaga wave transitions, Void Bolt interception
   - [`src/engine/signalBreacherEngine.test.ts`](src/engine/signalBreacherEngine.test.ts) — 240-slot 0-GC pool reuse, seeded LCG determinism, status effects, defeat/victory resolution, mid-run fusion
   - [`src/persistence/persistence.test.ts`](src/persistence/persistence.test.ts) — Strict `16:9` aspect containment, `v1 -> v2` 100% shard refund migration, FNV-1a checksum round-trip & tamper rejection, 8 achievements
   - [`src/assets/assetPackRegistry.test.ts`](src/assets/assetPackRegistry.test.ts) — Complete 37-slot entity/operator/arsenal/decoration coverage and JSON manifest import/export validation
-  - [`src/utils/foundationAndEditor.test.ts`](src/utils/foundationAndEditor.test.ts) — Math/angle wrap/PRNG helpers, EN/ES/FR/DE i18n parity, 256-slot `EffectsManager`, Shader presets, Decorations & Mod Pack v2/v1 codec, Escort Drone orientation AI
+  - [`src/utils/foundationAndEditor.test.ts`](src/utils/foundationAndEditor.test.ts) — Math/angle wrap/PRNG helpers, EN/ES/FR/DE i18n parity, 256-slot `EffectsManager`, Shader presets, Decorations & Mod Pack v2/v1 codec, Escort Drone orientation AI, CV `ThemeRegistry` & color separation checks
 
 ---
 
@@ -215,7 +215,7 @@ signal-breacher/
 │       ├── sb-banner.png             # 1280x640 README hero banner
 │       ├── screen-title.png          # Title shell & operator portraits
 │       ├── screen-combat.png         # Active gameplay with NanoBanana sprites
-│       ├── screen-assets-replacer.png# 31-slot Art Asset Replacer Studio
+│       ├── screen-assets-replacer.png# 37-slot In-Game Studio Asset Replacer
 │       └── screen-research-codex.png # 20-node Radial Research Lattice
 ├── public/assets/nanobanana/         # 37 pre-bundled PNG sprites, portraits, props & icons
 ├── scripts/
@@ -234,6 +234,7 @@ signal-breacher/
 │   ├── persistence/                  # Settings, KeyBindings, v1->v2 migration & FNV-1a Cloud Save v2
 │   ├── renderer/                     # WebGL2 instanced renderer & Canvas 2D overlay/fallback
 │   ├── shaders/                      # Modular GLSL ES 3.00 shaders & 4 tunable visual presets
+│   ├── themes/                       # CV-calibrated 4-theme registry (--sb-* CSS tokens & GL uniforms)
 │   ├── utils/                        # Pure math, angle wrap, hex/rgba colors, LCG PRNG, storage & tests
 │   └── ui/                           # Throttled (~16 Hz) React 19 HUD & modal overlays
 │   ├── index.css

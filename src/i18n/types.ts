@@ -65,6 +65,7 @@ export interface TranslationDictionary {
   // Settings & Menus
   menuClose: string;
   settingsLanguage: string;
+  settingsTheme: string;
   settingsMasterVolume: string;
   settingsSfxVolume: string;
   settingsMusicVolume: string;

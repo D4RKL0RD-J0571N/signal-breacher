@@ -279,17 +279,17 @@ function archetypeToKindNum(archetype: NodeArchetype): number {
 function archetypeRgb(archetype: NodeArchetype): [number, number, number] {
   switch (archetype) {
     case 'square':
-      return [34 / 255, 211 / 255, 238 / 255];
+      return [251 / 255, 113 / 255, 133 / 255]; // Crimson-Coral Swarmer (0% cyan collision)
     case 'hex':
-      return [14 / 255, 165 / 255, 233 / 255];
+      return [234 / 255, 88 / 255, 12 / 255]; // Molten Rust-Orange Bastion
     case 'gold':
       return [245 / 255, 158 / 255, 11 / 255];
     case 'corruptor':
       return [244 / 255, 63 / 255, 94 / 255];
     case 'elite_aegis':
-      return [129 / 255, 140 / 255, 248 / 255];
+      return [225 / 255, 29 / 255, 72 / 255]; // Imperial Rose-Crimson Warden
     case 'elite_vortex':
-      return [192 / 255, 132 / 255, 252 / 255];
+      return [217 / 255, 70 / 255, 239 / 255]; // Void Magenta Warden
     case 'boss_nullifier':
       return [244 / 255, 63 / 255, 94 / 255];
   }
@@ -1168,8 +1168,8 @@ export class SignalBreacherEngine {
     const cx = this.cursorX;
     const cy = this.cursorY;
     if (kind === 'shockwave') {
-      this.spawnShockwave(cx, cy, 14, 130, 4, 0.32, 34 / 255, 211 / 255, 238 / 255);
-      this.effects.spawnParticleBurst(cx, cy, 18, 60, 190, 34 / 255, 211 / 255, 238 / 255, () => this.nextRng(), 3.2);
+      this.spawnShockwave(cx, cy, 14, 130, 4, 0.32, 245 / 255, 158 / 255, 11 / 255);
+      this.effects.spawnParticleBurst(cx, cy, 18, 60, 190, 245 / 255, 158 / 255, 11 / 255, () => this.nextRng(), 3.2);
       this.addTrauma(0.24);
       this.pushAudioEvent({ type: 'overclock' });
     } else if (kind === 'shatter') {
@@ -1290,7 +1290,7 @@ export class SignalBreacherEngine {
     if (platingLvl > 0 && this.reactivePlatingCd <= 0 && this.coreIntegrity > 0) {
       this.reactivePlatingCd = 10;
       this.coreShieldTimer = 1.0 * platingLvl;
-      this.spawnShockwave(CORE_X, CORE_Y, 28, 220, 4.5, 0.32, 34 / 255, 211 / 255, 238 / 255);
+      this.spawnShockwave(CORE_X, CORE_Y, 28, 220, 4.5, 0.32, 245 / 255, 158 / 255, 11 / 255);
       for (let i = 0; i < MAX_NODES; i++) {
         const n = this.nodes[i];
         if (!n.active || n.dissolving || n.isBoss) continue;
@@ -2873,7 +2873,7 @@ export class SignalBreacherEngine {
       boss.bossExposedTimer = 3.2;
       boss.bossShieldTimer = 0;
       this.spawnShockwave(boss.x, boss.y, 24, 160, 4, 0.3, 244 / 255, 63 / 255, 94 / 255);
-      this.spawnFloatingText(boss.x, boss.y - 36, `PHASE ${boss.bossPhase} · EXPOSED!`, '#67E8F9');
+      this.spawnFloatingText(boss.x, boss.y - 36, `PHASE ${boss.bossPhase} · EXPOSED!`, '#FBBF24');
       this.pushAudioEvent({ type: 'boss_phase' });
       this.spawnPerimeterEnemy('corruptor');
     }
@@ -2899,7 +2899,7 @@ export class SignalBreacherEngine {
       boss.bossShieldTimer = Math.max(0, boss.bossShieldTimer - simDt);
       if (boss.bossShieldTimer <= 0) {
         boss.bossExposedTimer = 3.0;
-        this.spawnFloatingText(boss.x, boss.y - 30, 'SHIELD DOWN · EXPOSED', '#67E8F9');
+        this.spawnFloatingText(boss.x, boss.y - 30, 'SHIELD DOWN · EXPOSED', '#FBBF24');
       }
     } else if (boss.bossPhase >= 2) {
       boss.bossShieldTimer = 4.5;
@@ -3036,9 +3036,9 @@ export class SignalBreacherEngine {
         this.nodeSoA.g[nCount] = 80 / 255;
         this.nodeSoA.b[nCount] = 95 / 255;
       } else {
-        this.nodeSoA.r[nCount] = 34 / 255;
-        this.nodeSoA.g[nCount] = 211 / 255;
-        this.nodeSoA.b[nCount] = 238 / 255;
+        this.nodeSoA.r[nCount] = 245 / 255;
+        this.nodeSoA.g[nCount] = 158 / 255;
+        this.nodeSoA.b[nCount] = 11 / 255;
       }
       nCount++;
     }

@@ -39,10 +39,18 @@ test('fitAspect16By9 locks stage strictly to 16:9 within any container', () => {
   assert.equal(tall.width, 800);
   assert.equal(tall.height, 450);
 
-  const clean = sanitizeSettings({ masterVolume: 5, screenShakePct: -20, viewMode: 'theater' });
+  const clean = sanitizeSettings({
+    masterVolume: 5,
+    screenShakePct: -20,
+    viewMode: 'theater',
+    themeId: 'titanium_aerospace',
+  });
   assert.equal(clean.masterVolume, 1);
   assert.equal(clean.screenShakePct, 0);
   assert.equal(clean.viewMode, 'theater');
+  assert.equal(clean.themeId, 'titanium_aerospace');
+  assert.equal(sanitizeSettings({ themeId: 'non_existent' as never }).themeId, 'carbon_amber');
+  assert.equal(createDefaultSettings().themeId, 'carbon_amber');
 });
 
 test('Legacy v1 profile migrates non-destructively to v2 with 100% shard refund', () => {

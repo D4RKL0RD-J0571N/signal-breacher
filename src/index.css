@@ -2,12 +2,27 @@
 
 :root {
   color-scheme: dark;
-  --sb-bg: #0b0e14;
-  --sb-cyan: #22d3ee;
-  --sb-amber: #f59e0b;
-  --sb-crimson: #f43f5e;
+  --sb-bg: #0e0f11;
+  --sb-surface: #151619;
+  --sb-surface-alt: #1b1c20;
+  --sb-elevated: #222429;
+  --sb-border: #2d3036;
+  --sb-border-strong: rgba(244, 244, 245, 0.26);
+  --sb-border-accent: rgba(245, 158, 11, 0.45);
+  --sb-text: #f4f4f5;
+  --sb-text-secondary: #d4d4d8;
+  --sb-text-muted: #a1a1aa;
+  --sb-accent: #f59e0b;
+  --sb-accent-hover: #fbbf24;
+  --sb-accent-soft: rgba(245, 158, 11, 0.14);
+  --sb-accent-contrast: #111214;
+  --sb-secondary: #e4e4e7;
+  --sb-secondary-soft: rgba(245, 158, 11, 0.14);
+  --sb-danger: #f43f5e;
+  --sb-success: #10b981;
   --sb-purple: #c084fc;
-  --sb-emerald: #10b981;
+  --sb-scroll-thumb: rgba(245, 158, 11, 0.34);
+  --sb-scroll-track: rgba(24, 24, 27, 0.72);
 }
 
 html,
@@ -16,6 +31,7 @@ body,
   height: 100%;
   margin: 0;
   background-color: var(--sb-bg);
+  color: var(--sb-text);
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
@@ -23,26 +39,26 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom crisp obsidian scrollbars */
+/* Custom crisp theme-aware scrollbars */
 .sb-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 .sb-scroll::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.6);
+  background: var(--sb-scroll-track);
 }
 
 .sb-scroll::-webkit-scrollbar-thumb {
-  background: rgba(34, 211, 238, 0.28);
+  background: var(--sb-scroll-thumb);
   border-radius: 3px;
 }
 
 .sb-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(34, 211, 238, 0.5);
+  background: var(--sb-accent);
 }
 
-/* Range sliders without generic glow */
+/* Range sliders bound to active theme accent */
 input[type="range"].sb-range {
-  accent-color: #22d3ee;
+  accent-color: var(--sb-accent);
 }

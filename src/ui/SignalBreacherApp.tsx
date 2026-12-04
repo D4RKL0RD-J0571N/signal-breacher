@@ -41,6 +41,7 @@ import { CanvasOverlayRenderer } from '../renderer/canvasOverlayRenderer';
 import { ARENA_HEIGHT, ARENA_WIDTH } from '../renderer/rendererTypes';
 import { WebGL2InstancedSignalRenderer } from '../renderer/webgl2SignalRenderer';
 import { GameMenusOverlay } from './GameMenusOverlay';
+import { applyThemeToDocument, getThemeDefinition } from '../themes/themeRegistry';
 import { RadialUpgradeTreePanel } from './RadialUpgradeTreePanel';
 import { FusionLabModal, LevelChoiceModal } from './RunChoiceAndFusionOverlays';
 import { StoryBeatOverlay } from './StoryBeatOverlay';
@@ -228,6 +229,7 @@ export const SignalBreacherApp: React.FC = () => {
     audioRef.current?.setLevels(settings.masterVolume, settings.sfxVolume, settings.muted);
     musicRef.current?.setLevels(settings.masterVolume, settings.musicVolume, settings.muted);
     musicRef.current?.setStyle(settings.musicStyle);
+    applyThemeToDocument(getThemeDefinition(settings.themeId));
     persistSaveProfile(buildCurrentProfile());
   }, [settings, keyBindings, buildCurrentProfile]);
 
@@ -285,6 +287,7 @@ export const SignalBreacherApp: React.FC = () => {
     );
     engine.setStoryBeatsEnabled(!settingsRef.current.skipStoryBeats);
     engine.setLocale(settingsRef.current.locale);
+    applyThemeToDocument(getThemeDefinition(settingsRef.current.themeId));
 
     const webgl = WebGL2InstancedSignalRenderer.tryCreate(glCanvas);
     setRendererMode(webgl ? 'webgl2' : '2d-fallback');
@@ -397,6 +400,7 @@ export const SignalBreacherApp: React.FC = () => {
         showFloatingTexts: settingsRef.current.showFloatingTexts,
         showShortsSafeGuide: settingsRef.current.showShortsSafeGuide,
         artMode: settingsRef.current.artMode,
+        themeId: settingsRef.current.themeId,
         shaderConfig: settingsRef.current.shaderConfig,
         decorations: decorationsRef.current,
         showDecorations: settingsRef.current.showDecorations,
@@ -715,7 +719,7 @@ export const SignalBreacherApp: React.FC = () => {
     <I18nProvider locale={settings.locale}>
     <div
       ref={wrapperRef}
-      className="w-full h-screen bg-[#07090E] flex items-center justify-center overflow-hidden"
+      className="w-full h-screen bg-[var(--sb-bg)] flex items-center justify-center overflow-hidden"
     >
       {/* 16:9 Aspect-Locked Dual-Canvas Stage */}
       <div
@@ -725,7 +729,7 @@ export const SignalBreacherApp: React.FC = () => {
         style={{ width: `${stageSize.width}px`, height: `${stageSize.height}px` }}
         onPointerMove={handlePointerMove}
         onPointerDown={handlePointerDown}
-        className="relative overflow-hidden rounded-lg border border-slate-800/90 bg-[#0B0E14] shadow-2xl"
+        className="relative overflow-hidden rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface)] shadow-2xl"
       >
         <canvas
           ref={glCanvasRef}
@@ -748,13 +752,13 @@ export const SignalBreacherApp: React.FC = () => {
                 <div className="min-w-0 flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
                   <div
                     data-testid="hud-stage-badge"
-                    className="px-2 py-1 rounded border border-slate-700/75 bg-[#0B0E14]/90 text-slate-200 tabular-nums"
+                    className="px-2 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/92 text-[var(--sb-text)] tabular-nums"
                   >
                     S{hud.stageNumber}/6 · LV {hud.runLevel}
                   </div>
-                  <div className="w-24 h-2.5 rounded-full bg-slate-900 border border-slate-700 overflow-hidden">
+                  <div className="w-24 h-2.5 rounded-full bg-[var(--sb-surface-alt)] border border-[var(--sb-border)] overflow-hidden">
                     <div
-                      className="h-full bg-cyan-400 transition-all duration-100"
+                      className="h-full bg-[var(--sb-accent)] transition-all duration-100"
                       style={{
                         width: `${Math.min(100, Math.round((hud.runXp / Math.max(1, hud.xpToNext)) * 100))}%`,
                       }}
@@ -766,7 +770,7 @@ export const SignalBreacherApp: React.FC = () => {
                     </div>
                   )}
                   {settings.showFpsCounter && (
-                    <div className="px-1.5 py-0.5 rounded border border-slate-700/70 bg-[#0B0E14]/90 text-emerald-300 tabular-nums">
+                    <div className="px-1.5 py-0.5 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/92 text-emerald-300 tabular-nums">
                       {fpsDisplay} FPS
                     </div>
                   )}
@@ -779,18 +783,18 @@ export const SignalBreacherApp: React.FC = () => {
                     className={`px-3.5 py-1 rounded-md border font-mono text-sm font-extrabold tracking-wider tabular-nums ${
                       coreCritical
                         ? 'border-rose-500/80 bg-rose-950/85 text-rose-300'
-                        : 'border-cyan-400/45 bg-[#0B0E14]/92 text-cyan-200'
+                        : 'border-[var(--sb-accent)]/50 bg-[var(--sb-surface)]/92 text-[var(--sb-accent)]'
                     }`}
                   >
                     {tr('hudCore')} {hud.coreIntegrity}/{hud.maxCoreIntegrity} ·{' '}
-                    <span className="text-slate-300">
+                    <span className="text-[var(--sb-text)]">
                       {hud.bossActive
                         ? `${tr('hudBoss')} ${hud.bossHp}HP`
                         : `${hud.stageTimeRemainingSec.toFixed(0)}s`}
                     </span>
                   </div>
                   {hud.bossActive && (
-                    <div className="w-44 h-1.5 mt-1 rounded-full bg-slate-900 border border-rose-500/40 overflow-hidden">
+                    <div className="w-44 h-1.5 mt-1 rounded-full bg-[var(--sb-surface-alt)] border border-rose-500/40 overflow-hidden">
                       <div
                         className="h-full bg-rose-500"
                         style={{
@@ -803,9 +807,9 @@ export const SignalBreacherApp: React.FC = () => {
 
                 {/* Right Cluster: Shards, Extract, Fusion, Overclock & Controls */}
                 <div className="min-w-0 flex flex-wrap items-center justify-end gap-1 text-[11px] font-mono pointer-events-auto">
-                  <div className="px-2 py-1 rounded border border-amber-400/40 bg-[#0B0E14]/90 text-amber-300 font-bold tabular-nums pointer-events-none">
+                  <div className="px-2 py-1 rounded border border-[var(--sb-accent)]/40 bg-[var(--sb-surface)]/92 text-[var(--sb-accent)] font-bold tabular-nums pointer-events-none">
                     {hud.bankedShardsThisRun}B{' '}
-                    <span className="text-slate-400 font-normal">(+{hud.atRiskShardsThisRun}R)</span>
+                    <span className="text-[var(--sb-text-muted)] font-normal">(+{hud.atRiskShardsThisRun}R)</span>
                   </div>
 
                   {hud.extractionWindowSec > 0 && (
@@ -847,8 +851,8 @@ export const SignalBreacherApp: React.FC = () => {
                   <div
                     className={`px-2 py-1 rounded border tabular-nums pointer-events-none ${
                       hud.overclockReadyRatio >= 0.999
-                        ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200 font-bold'
-                        : 'border-slate-700/70 bg-[#0B0E14]/90 text-slate-400'
+                        ? 'border-[var(--sb-accent)]/60 bg-[var(--sb-accent-soft)] text-[var(--sb-accent)] font-bold'
+                        : 'border-[var(--sb-border)] bg-[var(--sb-surface)]/92 text-[var(--sb-text-muted)]'
                     }`}
                   >
                     {hud.overclockReadyRatio >= 0.999
@@ -885,8 +889,8 @@ export const SignalBreacherApp: React.FC = () => {
                     onPointerDown={(e) => e.stopPropagation()}
                     className={`px-1.5 py-1 rounded border cursor-pointer font-bold ${
                       settings.artMode === 'nanobanana_sprites'
-                        ? 'border-amber-400/60 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                        : 'border-cyan-400/50 bg-[#0B0E14]/90 text-cyan-200 hover:border-cyan-300'
+                        ? 'border-[var(--sb-accent)]/60 bg-[var(--sb-accent-soft)] text-[var(--sb-accent)] hover:brightness-110'
+                        : 'border-[var(--sb-secondary)]/50 bg-[var(--sb-surface)]/92 text-[var(--sb-secondary)] hover:border-[var(--sb-secondary)]'
                     }`}
                   >
                     {settings.artMode === 'nanobanana_sprites' ? 'SPR' : 'SDF'}
@@ -905,7 +909,7 @@ export const SignalBreacherApp: React.FC = () => {
                       }));
                     }}
                     onPointerDown={(e) => e.stopPropagation()}
-                    className="px-1.5 py-1 rounded border border-slate-700/80 bg-[#0B0E14]/90 hover:border-cyan-400/50 text-slate-300 cursor-pointer"
+                    className="px-1.5 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/92 hover:border-[var(--sb-accent)]/60 text-[var(--sb-text-secondary)] cursor-pointer"
                   >
                     {settings.viewMode === 'theater' ? 'STD' : 'THTR'}
                   </button>
@@ -919,7 +923,7 @@ export const SignalBreacherApp: React.FC = () => {
                       toggleFullscreen();
                     }}
                     onPointerDown={(e) => e.stopPropagation()}
-                    className="px-1.5 py-1 rounded border border-slate-700/80 bg-[#0B0E14]/90 hover:border-cyan-400/50 text-slate-300 cursor-pointer"
+                    className="px-1.5 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/92 hover:border-[var(--sb-accent)]/60 text-[var(--sb-text-secondary)] cursor-pointer"
                   >
                     {isFullscreen ? 'EXIT' : 'FS'}
                   </button>
@@ -933,7 +937,7 @@ export const SignalBreacherApp: React.FC = () => {
                       setSettings((s) => ({ ...s, muted: !s.muted }));
                     }}
                     onPointerDown={(e) => e.stopPropagation()}
-                    className="px-1.5 py-1 rounded border border-slate-700/80 bg-[#0B0E14]/90 hover:border-cyan-400/50 text-slate-300 cursor-pointer"
+                    className="px-1.5 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/92 hover:border-[var(--sb-accent)]/60 text-[var(--sb-text-secondary)] cursor-pointer"
                   >
                     {settings.muted ? 'MUTE' : 'SFX'}
                   </button>
@@ -947,7 +951,7 @@ export const SignalBreacherApp: React.FC = () => {
                       setIsPaused((p) => !p);
                     }}
                     onPointerDown={(e) => e.stopPropagation()}
-                    className="px-2 py-1 rounded border border-cyan-400/40 bg-[#0B0E14]/90 hover:bg-cyan-400/20 text-cyan-200 font-bold cursor-pointer"
+                    className="px-2 py-1 rounded border border-[var(--sb-accent)]/45 bg-[var(--sb-surface)]/92 hover:bg-[var(--sb-accent-soft)] text-[var(--sb-accent)] font-bold cursor-pointer"
                   >
                     II
                   </button>
@@ -964,7 +968,7 @@ export const SignalBreacherApp: React.FC = () => {
                     return (
                       <div
                         key={`empty-a-${i}`}
-                        className="px-2 py-1 rounded border border-slate-800/80 bg-[#0B0E14]/75 text-slate-600"
+                        className="px-2 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/80 text-[var(--sb-text-muted)]"
                       >
                         {tr('hudSlotEmpty', { n: i + 1 })}
                       </div>
@@ -977,20 +981,20 @@ export const SignalBreacherApp: React.FC = () => {
                   return (
                     <div
                       key={atk.instanceId}
-                      className="px-2 py-1 rounded border bg-[#0B0E14]/88 text-slate-200 flex items-center gap-1.5"
+                      className="px-2 py-1 rounded border bg-[var(--sb-surface)]/90 text-[var(--sb-text)] flex items-center gap-1.5"
                       style={{ borderColor: `${atk.colorHex}66` }}
                     >
                       {iconSrc && (
                         <img
                           src={iconSrc}
                           alt={atk.name}
-                          className="w-4 h-4 rounded object-cover border border-slate-700"
+                          className="w-4 h-4 rounded object-cover border border-[var(--sb-border)]"
                         />
                       )}
                       <span style={{ color: atk.colorHex }} className="font-bold">
                         {atk.name}
                       </span>{' '}
-                      <span className="text-slate-400">
+                      <span className="text-[var(--sb-text-muted)]">
                         Lv{atk.level} {atk.payload !== 'kinetic' ? `· ${atk.payload.toUpperCase()}` : ''}
                       </span>
                     </div>
@@ -1004,10 +1008,10 @@ export const SignalBreacherApp: React.FC = () => {
                   return (
                     <div
                       key={`pas-${i}`}
-                      className={`px-2 py-1 rounded border bg-[#0B0E14]/85 ${
+                      className={`px-2 py-1 rounded border bg-[var(--sb-surface)]/88 ${
                         p
                           ? 'border-emerald-400/45 text-emerald-300'
-                          : 'border-slate-800/80 text-slate-600'
+                          : 'border-[var(--sb-border)] text-[var(--sb-text-muted)]'
                       }`}
                     >
                       {p ? `${p.name} Lv${p.level}` : tr('hudPassive', { n: i + 1 })}
@@ -1168,6 +1172,7 @@ export const SignalBreacherApp: React.FC = () => {
         {studioOpen && (
           <InGameEditorOverlay
             artMode={settings.artMode}
+            themeId={settings.themeId}
             assetOverrides={assetOverrides}
             decorations={decorations}
             showDecorations={settings.showDecorations}
@@ -1177,6 +1182,7 @@ export const SignalBreacherApp: React.FC = () => {
             isActiveRun={hud.phase === RunPhase.ActiveRun}
             getSlotSrc={getSlotSrc}
             onChangeArtMode={(mode) => setSettings((s) => ({ ...s, artMode: mode }))}
+            onChangeThemeId={(themeId) => setSettings((s) => ({ ...s, themeId }))}
             onUpdateAssetOverrides={setAssetOverrides}
             onUpdateDecorations={setDecorations}
             onToggleShowDecorations={(show) =>
@@ -1210,6 +1216,7 @@ export const SignalBreacherApp: React.FC = () => {
               if (pack.decorations) setDecorations(pack.decorations);
               setSettings((s) => ({
                 ...s,
+                themeId: pack.themeId ?? s.themeId,
                 shaderConfig: pack.shaderConfig ?? s.shaderConfig,
                 musicStyle: pack.musicStyle ?? s.musicStyle,
               }));
@@ -1224,7 +1231,7 @@ export const SignalBreacherApp: React.FC = () => {
         {placingDecorationKind !== null && (
           <div
             data-testid="placing-decoration-banner"
-            className="absolute top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg border border-amber-400/60 bg-[#0B0E14]/95 shadow-2xl flex items-center gap-3 text-xs font-mono text-amber-200"
+            className="absolute top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg border border-[var(--sb-accent)]/60 bg-[var(--sb-surface)]/95 shadow-2xl flex items-center gap-3 text-xs font-mono text-[var(--sb-accent)]"
           >
             <span>
               {tr('studioClickStageHint')} ({DECORATION_KIND_META[placingDecorationKind].label})
@@ -1237,7 +1244,7 @@ export const SignalBreacherApp: React.FC = () => {
                 setPlacingDecorationKind(null);
                 setStudioOpen(true);
               }}
-              className="px-2 py-0.5 rounded border border-slate-600 bg-slate-800 text-slate-200 cursor-pointer"
+              className="px-2 py-0.5 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] text-[var(--sb-text)] cursor-pointer"
             >
               {tr('studioDonePlacing')}
             </button>
@@ -1245,17 +1252,17 @@ export const SignalBreacherApp: React.FC = () => {
         )}
 
         {migrationBanner && (
-          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg border border-cyan-400/50 bg-[#0B0E14]/95 text-xs font-mono text-cyan-200 shadow-xl pointer-events-none">
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg border border-[var(--sb-accent)]/50 bg-[var(--sb-surface)]/95 text-xs font-mono text-[var(--sb-accent)] shadow-xl pointer-events-none">
             Legacy v1 save migrated to v2: 100% of spent Shards refunded to your wallet!
           </div>
         )}
 
         {toastAchievement && (
-          <div className="absolute bottom-11 right-4 z-50 px-4 py-2.5 rounded-lg border border-amber-400/60 bg-[#0B0E14]/95 shadow-xl pointer-events-none">
-            <div className="text-[10px] font-mono uppercase tracking-widest text-amber-400">
+          <div className="absolute bottom-11 right-4 z-50 px-4 py-2.5 rounded-lg border border-[var(--sb-accent)]/60 bg-[var(--sb-surface)]/95 shadow-xl pointer-events-none">
+            <div className="text-[10px] font-mono uppercase tracking-widest text-[var(--sb-accent)]">
               Achievement Unlocked · {toastAchievement.tier}
             </div>
-            <div className="text-sm font-bold text-slate-100">{toastAchievement.title}</div>
+            <div className="text-sm font-bold text-[var(--sb-text)]">{toastAchievement.title}</div>
           </div>
         )}
       </div>

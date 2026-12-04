@@ -6,6 +6,8 @@ import { FX_FS, FX_VS } from '../shaders/fxShader';
 import { INSTANCE_FS, INSTANCE_VS } from '../shaders/instanceShader';
 import { createDefaultShaderConfig } from '../shaders/shaderConfig';
 import { createProgram } from '../shaders/shaderUtils';
+import { getThemeDefinition } from '../themes/themeRegistry';
+import { hexToRgbTuple } from '../utils/color';
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
@@ -34,6 +36,11 @@ export class WebGL2InstancedSignalRenderer {
   private readonly uBackdropStarfield: WebGLUniformLocation | null;
   private readonly uBackdropVignette: WebGLUniformLocation | null;
   private readonly uBackdropScanlines: WebGLUniformLocation | null;
+  private readonly uBackdropBgBase: WebGLUniformLocation | null;
+  private readonly uBackdropBgContrast: WebGLUniformLocation | null;
+  private readonly uBackdropGridColor: WebGLUniformLocation | null;
+  private readonly uBackdropCoreGlowColor: WebGLUniformLocation | null;
+  private readonly uBackdropStarColor: WebGLUniformLocation | null;
 
   private readonly instanceProgram: WebGLProgram;
   private readonly instanceVao: WebGLVertexArrayObject;
@@ -50,6 +57,8 @@ export class WebGL2InstancedSignalRenderer {
   private readonly uFxTimeSec: WebGLUniformLocation | null;
   private readonly uFxArenaSize: WebGLUniformLocation | null;
   private readonly uFxGlowBoost: WebGLUniformLocation | null;
+  private readonly uFxReticlePrimary: WebGLUniformLocation | null;
+  private readonly uFxReticleSecondary: WebGLUniformLocation | null;
 
   private readonly instanceData = new Float32Array(MAX_INSTANCES * INSTANCE_STRIDE_FLOATS);
   private readonly fxData = new Float32Array(MAX_FX * FX_STRIDE_FLOATS);
@@ -81,6 +90,11 @@ export class WebGL2InstancedSignalRenderer {
     this.uBackdropStarfield = gl.getUniformLocation(this.backdropProgram, 'uStarfieldDensity');
     this.uBackdropVignette = gl.getUniformLocation(this.backdropProgram, 'uVignette');
     this.uBackdropScanlines = gl.getUniformLocation(this.backdropProgram, 'uScanlines');
+    this.uBackdropBgBase = gl.getUniformLocation(this.backdropProgram, 'uBgBase');
+    this.uBackdropBgContrast = gl.getUniformLocation(this.backdropProgram, 'uBgContrast');
+    this.uBackdropGridColor = gl.getUniformLocation(this.backdropProgram, 'uGridColor');
+    this.uBackdropCoreGlowColor = gl.getUniformLocation(this.backdropProgram, 'uCoreGlowColor');
+    this.uBackdropStarColor = gl.getUniformLocation(this.backdropProgram, 'uStarColor');
 
     const quadVerts = new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]);
     const quadVbo = gl.createBuffer();
@@ -110,6 +124,8 @@ export class WebGL2InstancedSignalRenderer {
     this.uFxTimeSec = gl.getUniformLocation(this.fxProgram, 'uTimeSec');
     this.uFxArenaSize = gl.getUniformLocation(this.fxProgram, 'uArenaSize');
     this.uFxGlowBoost = gl.getUniformLocation(this.fxProgram, 'uGlowBoost');
+    this.uFxReticlePrimary = gl.getUniformLocation(this.fxProgram, 'uReticlePrimary');
+    this.uFxReticleSecondary = gl.getUniformLocation(this.fxProgram, 'uReticleSecondary');
     this.bindFxAttributes(gl, fVao, quadVbo, fDyn);
 
     gl.bindVertexArray(null);
@@ -209,8 +225,9 @@ export class WebGL2InstancedSignalRenderer {
     this.timeSec += dt;
     const gl = this.gl;
     const cfg = options.shaderConfig ?? createDefaultShaderConfig();
+    const theme = getThemeDefinition(options.themeId);
 
-    // Pass 1: Tunable Obsidian Grid, Starfield, Glow, Vignette & Scanlines
+    // Pass 1: Theme-calibrated Obsidian Grid, Starfield, Core Glow, Vignette & Scanlines
     gl.useProgram(this.backdropProgram);
     gl.bindVertexArray(this.backdropVao);
     gl.uniform1f(this.uBackdropHighContrast, options.highContrastGrid ? 1 : 0);
@@ -222,6 +239,11 @@ export class WebGL2InstancedSignalRenderer {
     gl.uniform1f(this.uBackdropStarfield, cfg.starfieldDensity);
     gl.uniform1f(this.uBackdropVignette, cfg.vignetteStrength);
     gl.uniform1f(this.uBackdropScanlines, cfg.scanlineIntensity);
+    gl.uniform3f(this.uBackdropBgBase, ...theme.shader.bgBaseRgb);
+    gl.uniform3f(this.uBackdropBgContrast, ...theme.shader.bgContrastRgb);
+    gl.uniform3f(this.uBackdropGridColor, ...theme.shader.gridRgb);
+    gl.uniform3f(this.uBackdropCoreGlowColor, ...theme.shader.coreGlowRgb);
+    gl.uniform3f(this.uBackdropStarColor, ...theme.shader.starRgb);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     const instanceCount = this.packInstances(frame, options, spriteAtlas);
@@ -242,12 +264,16 @@ export class WebGL2InstancedSignalRenderer {
 
     const fxCount = this.packFx(frame);
     if (fxCount > 0) {
+      const retP = hexToRgbTuple(theme.arena.reticlePrimary);
+      const retS = hexToRgbTuple(theme.arena.reticleSecondary);
       gl.useProgram(this.fxProgram);
       gl.bindVertexArray(this.fxVao);
       gl.uniform2f(this.uFxShake, frame.shakeX, frame.shakeY);
       gl.uniform1f(this.uFxTimeSec, this.timeSec);
       gl.uniform2f(this.uFxArenaSize, ARENA_WIDTH, ARENA_HEIGHT);
       gl.uniform1f(this.uFxGlowBoost, cfg.glowBoost);
+      gl.uniform3f(this.uFxReticlePrimary, retP[0], retP[1], retP[2]);
+      gl.uniform3f(this.uFxReticleSecondary, retS[0], retS[1], retS[2]);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.fxDynamicVbo);
       gl.bufferSubData(
         gl.ARRAY_BUFFER,

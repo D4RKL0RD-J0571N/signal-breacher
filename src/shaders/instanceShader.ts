@@ -81,15 +81,15 @@ void main() {
   vec3 rimCol = vColor;
 
   if (vKind < 0.5) {
-    // 0: Data Square (#22D3EE fill, #67E8F9 rim)
+    // 0: Swarm Raider Square (uses node palette from engine, warm crimson by default)
     d = sdBox(vLocalPx, vec2(r * 0.86));
-    fillCol = vec3(0.08, 0.32, 0.42);
-    rimCol = vec3(0.404, 0.910, 0.976);
+    fillCol = vColor * 0.38;
+    rimCol = mix(vColor, vec3(1.0, 0.86, 0.86), 0.35);
   } else if (vKind < 1.5) {
-    // 1: Firewall Hex (#312E81 / #0EA5E9, #818CF8 rim)
+    // 1: Armored Bastion Hex (heavy rust-orange / crimson plating)
     d = sdPolygon(vLocalPx, r * 0.96, 6.0);
-    fillCol = mix(vec3(0.192, 0.180, 0.506), vec3(0.055, 0.647, 0.914), 0.38);
-    rimCol = vec3(0.506, 0.549, 0.973);
+    fillCol = vColor * 0.36;
+    rimCol = mix(vColor, vec3(1.0, 0.88, 0.78), 0.32);
   } else if (vKind < 2.5) {
     // 2: Gold Cache Triangle (#F59E0B, #FDE68A rim)
     d = sdPolygon(vLocalPx, r * 1.04, 3.0);
