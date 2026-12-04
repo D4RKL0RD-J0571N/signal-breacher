@@ -1,12 +1,16 @@
 import React from 'react';
+import { useI18n } from '../i18n/i18n';
 import {
   SHADER_PRESETS,
   type ShaderConfig,
   type ShaderPresetId,
 } from '../shaders/shaderConfig';
+import { THEME_OPTIONS, type ThemeId } from '../themes/themeRegistry';
 
 interface ShaderFxEditorTabProps {
+  themeId: ThemeId;
   shaderConfig: ShaderConfig;
+  onChangeThemeId: (id: ThemeId) => void;
   onChangeShaderConfig: (next: ShaderConfig) => void;
 }
 
@@ -34,13 +38,50 @@ const SLIDER_FIELDS: ReadonlyArray<{
 ];
 
 export const ShaderFxEditorTab: React.FC<ShaderFxEditorTabProps> = ({
+  themeId,
   shaderConfig,
+  onChangeThemeId,
   onChangeShaderConfig,
 }) => {
+  const { t } = useI18n();
+
   return (
     <div className="space-y-4">
       <div>
-        <div className="font-mono text-[11px] font-bold text-cyan-300 uppercase tracking-wider mb-2">
+        <div className="font-mono text-[11px] font-bold text-[var(--sb-accent)] uppercase tracking-wider mb-2">
+          {t('settingsTheme')}
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {THEME_OPTIONS.map((theme) => (
+            <button
+              key={theme.id}
+              type="button"
+              tabIndex={-1}
+              data-testid={`studio-theme-${theme.id}`}
+              onClick={() => onChangeThemeId(theme.id)}
+              className={`px-2.5 py-2 rounded-lg border font-mono text-[11px] font-bold cursor-pointer flex items-center justify-between gap-2 ${
+                themeId === theme.id
+                  ? 'border-[var(--sb-accent)] bg-[var(--sb-secondary-soft)] text-[var(--sb-accent)]'
+                  : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)] text-[var(--sb-text-secondary)] hover:border-[var(--sb-text-muted)]'
+              }`}
+            >
+              <span className="truncate">{theme.label}</span>
+              <span className="flex items-center gap-0.5 shrink-0">
+                {theme.swatches.map((hex, idx) => (
+                  <span
+                    key={`${theme.id}-sw-${idx}`}
+                    className="w-2.5 h-2.5 rounded-sm border border-white/20"
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <div className="font-mono text-[11px] font-bold text-[var(--sb-accent)] uppercase tracking-wider mb-2">
           GLSL ES 3.00 Shader Presets
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -53,8 +94,8 @@ export const ShaderFxEditorTab: React.FC<ShaderFxEditorTabProps> = ({
               onClick={() => onChangeShaderConfig({ ...SHADER_PRESETS[preset.id] })}
               className={`px-3 py-2 rounded-lg border font-mono text-[11px] font-bold cursor-pointer ${
                 shaderConfig.presetId === preset.id
-                  ? 'border-cyan-400 bg-cyan-400/20 text-cyan-200'
-                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                  ? 'border-[var(--sb-accent)] bg-[var(--sb-secondary-soft)] text-[var(--sb-accent)]'
+                  : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)] text-[var(--sb-text-secondary)] hover:border-[var(--sb-text-muted)]'
               }`}
             >
               {preset.label}
@@ -67,11 +108,11 @@ export const ShaderFxEditorTab: React.FC<ShaderFxEditorTabProps> = ({
         {SLIDER_FIELDS.map(({ key, label, min, max, step }) => (
           <label
             key={key}
-            className="block p-2.5 rounded-lg border border-slate-800 bg-slate-900/65 space-y-1.5"
+            className="block p-2.5 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] space-y-1.5"
           >
             <div className="flex justify-between font-mono text-[11px]">
-              <span className="text-slate-200">{label}</span>
-              <span className="text-cyan-300 tabular-nums">{shaderConfig[key].toFixed(2)}</span>
+              <span className="text-[var(--sb-text)]">{label}</span>
+              <span className="text-[var(--sb-accent)] tabular-nums">{shaderConfig[key].toFixed(2)}</span>
             </div>
             <input
               type="range"

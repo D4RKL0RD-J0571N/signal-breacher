@@ -8,6 +8,7 @@ import type {
   ShockwaveFxView,
 } from '../effects/effectsTypes';
 import type { ShaderConfig } from '../shaders/shaderConfig';
+import type { ThemeId } from '../themes/themeRegistry';
 
 export type {
   FloatingTextView,
@@ -113,6 +114,7 @@ export interface RenderVisualOptions {
   shaderConfig?: ShaderConfig;
   decorations?: readonly DecorationProp[];
   showDecorations?: boolean;
+  themeId?: ThemeId;
 }
 
 export interface EngineRenderFrame {
@@ -124,6 +126,8 @@ export interface EngineRenderFrame {
   scannerRadius: number;
   vacuumRadius: number;
   overclockReadyRatio: number;
+  overclockHoldChargeRatio: number;
+  overclockHoldActive: boolean;
   coreX: number;
   coreY: number;
   coreRadius: number;

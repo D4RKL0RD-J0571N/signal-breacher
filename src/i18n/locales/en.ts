@@ -57,6 +57,7 @@ export const EN_LOCALE: TranslationDictionary = {
 
   menuClose: 'CLOSE',
   settingsLanguage: 'Language',
+  settingsTheme: 'Color Theme',
   settingsMasterVolume: 'Master Volume',
   settingsSfxVolume: 'SFX Volume',
   settingsMusicVolume: 'Music Volume',
@@ -71,6 +72,10 @@ export const EN_LOCALE: TranslationDictionary = {
   settingsAutoPause: 'Auto-Pause on Window Blur',
   settingsSkipStory: 'Auto-Skip Story Transmissions',
   settingsShowDecorations: 'Orbital Station Decorations',
+  settingsTouchControls: 'Mobile Touch Controls (Hold OC Pad)',
+  touchAuto: 'Auto (Detect Touch)',
+  touchAlways: 'Always Show',
+  touchOff: 'Off (Desktop)',
   settingsResetSave: 'Reset Save Data',
   settingsConfirmWipe: 'Confirm Permanent Wipe',
   settingsCancel: 'Cancel',
@@ -92,6 +97,7 @@ export const EN_LOCALE: TranslationDictionary = {
   studioClickStageHint: 'Click anywhere on the arena to place:',
   studioDonePlacing: 'Done Placing',
 
+  musicFlowOst: 'Music Flow OST (10 Tracks)',
   musicCyberSynthwave: 'Cyber Synthwave',
   musicRetroArcade: 'Retro Arcade',
   musicDeepAmbient: 'Deep Space Ambient',

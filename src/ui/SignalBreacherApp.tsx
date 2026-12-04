@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import {
   attackIdToAssetSlot,
   loadAssetOverrides,
@@ -8,6 +10,12 @@ import {
 } from '../assets/assetPackRegistry';
 import { SpriteAtlasLoader } from '../assets/spriteAtlasLoader';
 import { MusicEngine, type MusicMood } from '../audio/musicEngine';
+import {
+  getOstTrackDef,
+  OST_TRACKS,
+  resolveOstTrackForMood,
+  type OstTrackId,
+} from '../audio/ostRegistry';
 import { SynthAudio } from '../audio/synthAudio';
 import {
   DECORATION_KIND_META,
@@ -24,6 +32,7 @@ import {
 } from '../engine/signalBreacherEngine';
 import { I18nProvider, translate } from '../i18n/i18n';
 import type { TranslationDictionary } from '../i18n/types';
+import { TouchControlController } from '../input/touchControlController';
 import {
   evaluateAchievements,
   type AchievementDef,
@@ -41,9 +50,11 @@ import { CanvasOverlayRenderer } from '../renderer/canvasOverlayRenderer';
 import { ARENA_HEIGHT, ARENA_WIDTH } from '../renderer/rendererTypes';
 import { WebGL2InstancedSignalRenderer } from '../renderer/webgl2SignalRenderer';
 import { GameMenusOverlay } from './GameMenusOverlay';
+import { applyThemeToDocument, getThemeDefinition } from '../themes/themeRegistry';
 import { RadialUpgradeTreePanel } from './RadialUpgradeTreePanel';
 import { FusionLabModal, LevelChoiceModal } from './RunChoiceAndFusionOverlays';
 import { StoryBeatOverlay } from './StoryBeatOverlay';
+import { TouchHudControls } from './TouchHudControls';
 import {
   PauseOverlay,
   RunSummaryOverlay,
@@ -88,6 +99,10 @@ export const SignalBreacherApp: React.FC = () => {
   const [fusionLabOpen, setFusionLabOpen] = useState(false);
   const [activeMenu, setActiveMenu] = useState<ShellMenuKind | null>(null);
   const [studioOpen, setStudioOpen] = useState(false);
+  const [manualOstTrackId, setManualOstTrackId] = useState<OstTrackId | null>(null);
+  const [manualOstPaused, setManualOstPaused] = useState(false);
+  const [hasTouchDevice, setHasTouchDevice] = useState(false);
+  const touchCtrlRef = useRef<TouchControlController>(new TouchControlController());
   const [placingDecorationKind, setPlacingDecorationKind] = useState<DecorationKind | null>(null);
   const [decorations, setDecorations] = useState<DecorationProp[]>(() => loadDecorations());
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -153,6 +168,10 @@ export const SignalBreacherApp: React.FC = () => {
   decorationsRef.current = decorations;
   const unlockedRef = useRef(unlockedAchievements);
   unlockedRef.current = unlockedAchievements;
+
+  useEffect(() => {
+    musicRef.current?.setManualOstTrack(manualOstTrackId, manualOstPaused);
+  }, [manualOstTrackId, manualOstPaused]);
 
   useEffect(() => {
     persistDecorations(decorations);
@@ -228,16 +247,26 @@ export const SignalBreacherApp: React.FC = () => {
     audioRef.current?.setLevels(settings.masterVolume, settings.sfxVolume, settings.muted);
     musicRef.current?.setLevels(settings.masterVolume, settings.musicVolume, settings.muted);
     musicRef.current?.setStyle(settings.musicStyle);
+    applyThemeToDocument(getThemeDefinition(settings.themeId));
     persistSaveProfile(buildCurrentProfile());
   }, [settings, keyBindings, buildCurrentProfile]);
 
-  // Strict 16:9 aspect-lock container sizing
+  // Strict 16:9 aspect-lock container sizing + coarse touch detection
   useEffect(() => {
+    const checkTouch = () => {
+      const coarse =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(pointer: coarse)').matches;
+      const points = typeof navigator !== 'undefined' ? navigator.maxTouchPoints > 0 : false;
+      setHasTouchDevice(coarse || points);
+    };
     const updateSize = () => {
+      checkTouch();
       const el = wrapperRef.current;
-      const padW = settingsRef.current.viewMode === 'theater' || document.fullscreenElement ? 12 : 40;
-      const padH = settingsRef.current.viewMode === 'theater' || document.fullscreenElement ? 12 : 48;
-      const availW = el ? Math.max(320, el.clientWidth - padW) : window.innerWidth - padW;
+      const smallScreen = window.innerWidth < 920 || window.innerHeight < 520;
+      const padW = smallScreen ? 2 : settingsRef.current.viewMode === 'theater' || document.fullscreenElement ? 12 : 40;
+      const padH = smallScreen ? 2 : settingsRef.current.viewMode === 'theater' || document.fullscreenElement ? 12 : 48;
+      const availW = el ? Math.max(300, el.clientWidth - padW) : window.innerWidth - padW;
       const availH = el ? Math.max(180, el.clientHeight - padH) : window.innerHeight - padH;
       setStageSize(fitAspect16By9(availW, availH));
     };
@@ -256,6 +285,50 @@ export const SignalBreacherApp: React.FC = () => {
     const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', onFs);
     return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let disposed = false;
+    let handlePromise: ReturnType<typeof CapacitorApp.addListener> | null = null;
+    try {
+      handlePromise = CapacitorApp.addListener('backButton', () => {
+        if (disposed) return;
+        if (studioOpenRef.current) {
+          setStudioOpen(false);
+          return;
+        }
+        if (activeMenuRef.current !== null) {
+          setActiveMenu(null);
+          return;
+        }
+        if (fusionOpenRef.current) {
+          setFusionLabOpen(false);
+          return;
+        }
+        if (engineRef.current.getPhase() === RunPhase.ActiveRun) {
+          if (engineRef.current.getPendingStoryBeat()) {
+            engineRef.current.skipStoryBeat();
+            setHud(engineRef.current.getHudSnapshot());
+            return;
+          }
+          setIsPaused((p) => !p);
+          return;
+        }
+        if (engineRef.current.getPhase() !== RunPhase.Title) {
+          engineRef.current.returnToTitle();
+          setHud(engineRef.current.getHudSnapshot());
+          return;
+        }
+        void CapacitorApp.exitApp();
+      });
+    } catch {
+      // Non-native fallback
+    }
+    return () => {
+      disposed = true;
+      void handlePromise?.then((h) => h.remove()).catch(() => {});
+    };
   }, []);
 
   useEffect(() => {
@@ -285,6 +358,7 @@ export const SignalBreacherApp: React.FC = () => {
     );
     engine.setStoryBeatsEnabled(!settingsRef.current.skipStoryBeats);
     engine.setLocale(settingsRef.current.locale);
+    applyThemeToDocument(getThemeDefinition(settingsRef.current.themeId));
 
     const webgl = WebGL2InstancedSignalRenderer.tryCreate(glCanvas);
     setRendererMode(webgl ? 'webgl2' : '2d-fallback');
@@ -311,6 +385,7 @@ export const SignalBreacherApp: React.FC = () => {
       settingsRef.current.muted
     );
     music.setStyle(settingsRef.current.musicStyle);
+    music.setOnOstTrackEnded((nextId) => setManualOstTrackId(nextId));
     musicRef.current = music;
 
     // Support ?autostart=1 for automated testing (suppresses story beat unless ?story=1)
@@ -350,22 +425,40 @@ export const SignalBreacherApp: React.FC = () => {
 
       engine.consumeAudioEvents(audioEventsBuf);
       audio.processEvents(audioEventsBuf);
+      if (
+        audioEventsBuf.some(
+          (ev) => ev.type === 'overclock' || ev.type === 'fusion' || ev.type === 'level_up'
+        )
+      ) {
+        try {
+          if (touchCtrlRef.current.isOverclockHeld()) {
+            navigator.vibrate?.(14);
+          }
+        } catch {
+          // Ignore unsupported haptic engines
+        }
+      }
 
       const phaseAfter = engine.getPhase();
       const storyActiveAfter = Boolean(engine.getPendingStoryBeat());
       const musicSnap = engine.getHudSnapshot();
       const autoMood: MusicMood =
-        phaseAfter === RunPhase.Title
-          ? 'title'
-          : phaseAfter === RunPhase.RunSummary || phaseAfter === RunPhase.UpgradeTree
-            ? 'summary'
-            : musicSnap.bossActive
-              ? 'boss'
-              : musicSnap.coreIntegrity <= musicSnap.maxCoreIntegrity * 0.3
-                ? 'critical'
-                : 'combat';
-      music.setMood(musicMoodPreviewRef.current ?? autoMood);
-      music.setPaused(pausedOrModal && !studioOpenRef.current);
+        activeMenuRef.current === 'credits'
+          ? 'credits'
+          : phaseAfter === RunPhase.Title
+            ? 'title'
+            : phaseAfter === RunPhase.RunSummary || phaseAfter === RunPhase.UpgradeTree
+              ? 'summary'
+              : musicSnap.bossActive
+                ? 'boss'
+                : musicSnap.coreIntegrity <= musicSnap.maxCoreIntegrity * 0.3
+                  ? 'critical'
+                  : 'combat';
+      music.setMood(
+        musicMoodPreviewRef.current ?? autoMood,
+        musicSnap.lastRunSummary?.outcome ?? null
+      );
+      music.setPaused(pausedOrModal && !studioOpenRef.current && activeMenuRef.current !== 'credits');
 
       if (phaseAfter !== lastPhase || storyActiveAfter !== lastStoryBeatActive) {
         lastPhase = phaseAfter;
@@ -397,6 +490,7 @@ export const SignalBreacherApp: React.FC = () => {
         showFloatingTexts: settingsRef.current.showFloatingTexts,
         showShortsSafeGuide: settingsRef.current.showShortsSafeGuide,
         artMode: settingsRef.current.artMode,
+        themeId: settingsRef.current.themeId,
         shaderConfig: settingsRef.current.shaderConfig,
         decorations: decorationsRef.current,
         showDecorations: settingsRef.current.showDecorations,
@@ -430,6 +524,8 @@ export const SignalBreacherApp: React.FC = () => {
     audioRef.current?.unlock();
     musicRef.current?.unlock();
     musicMoodPreviewRef.current = null;
+    setManualOstTrackId(null);
+    setManualOstPaused(false);
     setIsPaused(false);
     setFusionLabOpen(false);
     setActiveMenu(null);
@@ -446,6 +542,8 @@ export const SignalBreacherApp: React.FC = () => {
     audioRef.current?.unlock();
     musicRef.current?.unlock();
     musicMoodPreviewRef.current = null;
+    setManualOstTrackId(null);
+    setManualOstPaused(false);
     setIsPaused(false);
     setFusionLabOpen(false);
     setActiveMenu(null);
@@ -593,22 +691,35 @@ export const SignalBreacherApp: React.FC = () => {
           audioRef.current?.unlock();
           musicRef.current?.unlock();
           engineRef.current.triggerOverclockPulse();
+          engineRef.current.setOverclockHoldActive(true);
         }
       }
     };
 
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === keyBindingsRef.current.overclock) {
+        engineRef.current.setOverclockHoldActive(touchCtrlRef.current.isOverclockHeld());
+      }
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
   }, [startNewRun, handleSelectChoiceOffer]);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!touchCtrlRef.current.shouldTrackMove(e.pointerId, e.pointerType)) return;
     const stage = stageRef.current;
     if (!stage) return;
-    const rect = stage.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const x = ((e.clientX - rect.left) / rect.width) * ARENA_WIDTH;
-    const y = ((e.clientY - rect.top) / rect.height) * ARENA_HEIGHT;
-    engineRef.current.setCursor(x, y);
+    const pt = TouchControlController.clientToArena(
+      e.clientX,
+      e.clientY,
+      stage.getBoundingClientRect()
+    );
+    engineRef.current.setCursor(pt.x, pt.y);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -617,39 +728,46 @@ export const SignalBreacherApp: React.FC = () => {
     if ((e.target as HTMLElement | null)?.closest('button, a, input, select, textarea, label')) {
       return;
     }
-    handlePointerMove(e);
+
+    const stage = stageRef.current;
+    if (stage) {
+      const pt = TouchControlController.clientToArena(
+        e.clientX,
+        e.clientY,
+        stage.getBoundingClientRect()
+      );
+      engineRef.current.setCursor(pt.x, pt.y);
+    }
 
     if (placingDecorationKindRef.current !== null) {
-      const stage = stageRef.current;
       if (stage) {
-        const rect = stage.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          const x = Math.round(((e.clientX - rect.left) / rect.width) * ARENA_WIDTH);
-          const y = Math.round(((e.clientY - rect.top) / rect.height) * ARENA_HEIGHT);
-          const meta = DECORATION_KIND_META[placingDecorationKindRef.current];
-          const nextProp: DecorationProp = {
-            id: `deco_${Date.now().toString(36)}`,
-            kind: placingDecorationKindRef.current,
-            label: `${meta.label} #${decorationsRef.current.length + 1}`,
-            x: Math.max(20, Math.min(ARENA_WIDTH - 20, x)),
-            y: Math.max(20, Math.min(ARENA_HEIGHT - 20, y)),
-            scale: meta.defaultScale,
-            rotation: 0,
-            rotSpeed: meta.defaultRotSpeed,
-            alpha: meta.defaultAlpha,
-            layer: meta.defaultLayer,
-            enabled: true,
-          };
-          setDecorations((prev) => [...prev, nextProp]);
-        }
+        const pt = TouchControlController.clientToArena(
+          e.clientX,
+          e.clientY,
+          stage.getBoundingClientRect()
+        );
+        const meta = DECORATION_KIND_META[placingDecorationKindRef.current];
+        const nextProp: DecorationProp = {
+          id: `deco_${Date.now().toString(36)}`,
+          kind: placingDecorationKindRef.current,
+          label: `${meta.label} #${decorationsRef.current.length + 1}`,
+          x: Math.round(Math.max(20, Math.min(ARENA_WIDTH - 20, pt.x))),
+          y: Math.round(Math.max(20, Math.min(ARENA_HEIGHT - 20, pt.y))),
+          scale: meta.defaultScale,
+          rotation: 0,
+          rotSpeed: meta.defaultRotSpeed,
+          alpha: meta.defaultAlpha,
+          layer: meta.defaultLayer,
+          enabled: true,
+        };
+        setDecorations((prev) => [...prev, nextProp]);
       }
       setPlacingDecorationKind(null);
       setStudioOpen(true);
       return;
     }
 
-    if (
-      e.button === 0 &&
+    const canControlArena =
       engineRef.current.getPhase() === RunPhase.ActiveRun &&
       !isPaused &&
       activeMenu === null &&
@@ -657,10 +775,37 @@ export const SignalBreacherApp: React.FC = () => {
       !studioOpen &&
       hud.pendingChoice === null &&
       hud.pendingReplacementOffer === null &&
-      hud.pendingStoryBeat === null
-    ) {
+      hud.pendingStoryBeat === null;
+
+    const action = touchCtrlRef.current.handleStagePointerDown(
+      e.pointerId,
+      e.pointerType,
+      e.button,
+      canControlArena
+    );
+    if (action.trackAim && e.pointerType !== 'mouse') {
+      try {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore capture unsupported
+      }
+    }
+    if (action.triggerImmediatePulse) {
       engineRef.current.triggerOverclockPulse();
     }
+    engineRef.current.setOverclockHoldActive(touchCtrlRef.current.isOverclockHeld());
+  };
+
+  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    touchCtrlRef.current.handleStagePointerEnd(e.pointerId, e.pointerType);
+    if (e.pointerType !== 'mouse') {
+      try {
+        e.currentTarget.releasePointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore capture release errors
+      }
+    }
+    engineRef.current.setOverclockHoldActive(touchCtrlRef.current.isOverclockHeld());
   };
 
   const toggleFullscreen = () => {
@@ -711,11 +856,81 @@ export const SignalBreacherApp: React.FC = () => {
     hud.phase === RunPhase.ActiveRun &&
     hud.activeAttacks.filter((a) => !a.isFused && a.level >= hud.minFusionLevel).length >= 2;
 
+  const computedAutoMood: MusicMood =
+    activeMenu === 'credits'
+      ? 'credits'
+      : hud.phase === RunPhase.Title
+        ? 'title'
+        : hud.phase === RunPhase.RunSummary || hud.phase === RunPhase.UpgradeTree
+          ? 'summary'
+          : hud.bossActive
+            ? 'boss'
+            : hud.coreIntegrity <= hud.maxCoreIntegrity * 0.3
+              ? 'critical'
+              : 'combat';
+  const activeOstTrack = manualOstTrackId
+    ? getOstTrackDef(manualOstTrackId)
+    : resolveOstTrackForMood(computedAutoMood, hud.lastRunSummary?.outcome ?? null);
+
+  const handleSelectOstTrack = (trackId: OstTrackId) => {
+    audioRef.current?.unlock();
+    musicRef.current?.unlock();
+    setManualOstTrackId(trackId);
+    setManualOstPaused(false);
+  };
+
+  const handleToggleOstPlayPause = () => {
+    audioRef.current?.unlock();
+    musicRef.current?.unlock();
+    if (!manualOstTrackId) {
+      setManualOstTrackId(activeOstTrack.id);
+      setManualOstPaused(true);
+    } else {
+      setManualOstPaused((p) => !p);
+    }
+  };
+
+  const handleStepOstTrack = (delta: -1 | 1) => {
+    audioRef.current?.unlock();
+    musicRef.current?.unlock();
+    const idx = OST_TRACKS.findIndex((t) => t.id === activeOstTrack.id);
+    const next = OST_TRACKS[(idx + delta + OST_TRACKS.length) % OST_TRACKS.length];
+    setManualOstTrackId(next.id);
+    setManualOstPaused(false);
+  };
+
+  const handleResumeAutoMood = () => {
+    audioRef.current?.unlock();
+    musicRef.current?.unlock();
+    setManualOstTrackId(null);
+    setManualOstPaused(false);
+  };
+
+  const showTouchPad =
+    settings.touchControls === 'always' || (settings.touchControls === 'auto' && hasTouchDevice);
+  const compactHud = stageSize.width < 920 || showTouchPad;
+  const arenaInteractive =
+    hud.phase === RunPhase.ActiveRun &&
+    !isPaused &&
+    activeMenu === null &&
+    !fusionLabOpen &&
+    !studioOpen &&
+    hud.pendingChoice === null &&
+    hud.pendingReplacementOffer === null &&
+    hud.pendingStoryBeat === null;
+
+  useEffect(() => {
+    if (!arenaInteractive) {
+      touchCtrlRef.current.reset();
+      engineRef.current.setOverclockHoldActive(false);
+    }
+  }, [arenaInteractive]);
+
   return (
     <I18nProvider locale={settings.locale}>
     <div
       ref={wrapperRef}
-      className="w-full h-screen bg-[#07090E] flex items-center justify-center overflow-hidden"
+      className="w-full h-[100dvh] bg-[var(--sb-bg)] flex items-center justify-center overflow-hidden select-none"
     >
       {/* 16:9 Aspect-Locked Dual-Canvas Stage */}
       <div
@@ -725,7 +940,10 @@ export const SignalBreacherApp: React.FC = () => {
         style={{ width: `${stageSize.width}px`, height: `${stageSize.height}px` }}
         onPointerMove={handlePointerMove}
         onPointerDown={handlePointerDown}
-        className="relative overflow-hidden rounded-lg border border-slate-800/90 bg-[#0B0E14] shadow-2xl"
+        onPointerUp={handlePointerUpOrCancel}
+        onPointerCancel={handlePointerUpOrCancel}
+        onContextMenu={(e) => e.preventDefault()}
+        className="relative sb-stage-touch overflow-hidden rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface)] shadow-2xl select-none"
       >
         <canvas
           ref={glCanvasRef}
@@ -742,19 +960,19 @@ export const SignalBreacherApp: React.FC = () => {
         {/* Peripheral 3-Column Symmetric HUD (ActiveRun) */}
         {hud.phase === RunPhase.ActiveRun && (
           <>
-            <div className="absolute inset-x-0 top-0 z-20 pointer-events-none px-3 pt-2">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2">
+            <div className="absolute inset-x-0 top-0 z-20 pointer-events-none px-2.5 sm:px-3 pt-1.5 sm:pt-2">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-1.5 sm:gap-2">
                 {/* Left Cluster: Stage + Level/XP + FPS */}
-                <div className="min-w-0 flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
+                <div className="min-w-0 flex flex-wrap items-center gap-1.5 text-xs font-mono">
                   <div
                     data-testid="hud-stage-badge"
-                    className="px-2 py-1 rounded border border-slate-700/75 bg-[#0B0E14]/90 text-slate-200 tabular-nums"
+                    className="px-2 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/92 text-[var(--sb-text)] tabular-nums"
                   >
-                    S{hud.stageNumber}/6 · LV {hud.runLevel}
+                    S{hud.stageNumber}/6 · L{hud.runLevel}
                   </div>
-                  <div className="w-24 h-2.5 rounded-full bg-slate-900 border border-slate-700 overflow-hidden">
+                  <div className="w-16 sm:w-24 h-2.5 rounded-full bg-[var(--sb-surface-alt)] border border-[var(--sb-border)] overflow-hidden">
                     <div
-                      className="h-full bg-cyan-400 transition-all duration-100"
+                      className="h-full bg-[var(--sb-accent)] transition-all duration-100"
                       style={{
                         width: `${Math.min(100, Math.round((hud.runXp / Math.max(1, hud.xpToNext)) * 100))}%`,
                       }}
@@ -765,8 +983,8 @@ export const SignalBreacherApp: React.FC = () => {
                       {hud.combo}x
                     </div>
                   )}
-                  {settings.showFpsCounter && (
-                    <div className="px-1.5 py-0.5 rounded border border-slate-700/70 bg-[#0B0E14]/90 text-emerald-300 tabular-nums">
+                  {settings.showFpsCounter && !compactHud && (
+                    <div className="px-1.5 py-0.5 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/92 text-emerald-300 tabular-nums">
                       {fpsDisplay} FPS
                     </div>
                   )}
@@ -776,21 +994,21 @@ export const SignalBreacherApp: React.FC = () => {
                 <div className="flex flex-col items-center">
                   <div
                     data-testid="breach-timer"
-                    className={`px-3.5 py-1 rounded-md border font-mono text-sm font-extrabold tracking-wider tabular-nums ${
+                    className={`px-2.5 sm:px-3.5 py-1 rounded-md border font-mono text-xs sm:text-sm font-extrabold tracking-wider tabular-nums ${
                       coreCritical
                         ? 'border-rose-500/80 bg-rose-950/85 text-rose-300'
-                        : 'border-cyan-400/45 bg-[#0B0E14]/92 text-cyan-200'
+                        : 'border-[var(--sb-accent)]/50 bg-[var(--sb-surface)]/92 text-[var(--sb-accent)]'
                     }`}
                   >
                     {tr('hudCore')} {hud.coreIntegrity}/{hud.maxCoreIntegrity} ·{' '}
-                    <span className="text-slate-300">
+                    <span className="text-[var(--sb-text)]">
                       {hud.bossActive
-                        ? `${tr('hudBoss')} ${hud.bossHp}HP`
+                        ? `${tr('hudBoss')} ${hud.bossHp}`
                         : `${hud.stageTimeRemainingSec.toFixed(0)}s`}
                     </span>
                   </div>
                   {hud.bossActive && (
-                    <div className="w-44 h-1.5 mt-1 rounded-full bg-slate-900 border border-rose-500/40 overflow-hidden">
+                    <div className="w-32 sm:w-44 h-1.5 mt-1 rounded-full bg-[var(--sb-surface-alt)] border border-rose-500/40 overflow-hidden">
                       <div
                         className="h-full bg-rose-500"
                         style={{
@@ -802,10 +1020,10 @@ export const SignalBreacherApp: React.FC = () => {
                 </div>
 
                 {/* Right Cluster: Shards, Extract, Fusion, Overclock & Controls */}
-                <div className="min-w-0 flex flex-wrap items-center justify-end gap-1 text-[11px] font-mono pointer-events-auto">
-                  <div className="px-2 py-1 rounded border border-amber-400/40 bg-[#0B0E14]/90 text-amber-300 font-bold tabular-nums pointer-events-none">
+                <div className="min-w-0 flex flex-wrap items-center justify-end gap-1 text-xs font-mono pointer-events-auto">
+                  <div className="px-2 py-1 rounded border border-[var(--sb-accent)]/40 bg-[var(--sb-surface)]/92 text-[var(--sb-accent)] font-bold tabular-nums pointer-events-none">
                     {hud.bankedShardsThisRun}B{' '}
-                    <span className="text-slate-400 font-normal">(+{hud.atRiskShardsThisRun}R)</span>
+                    <span className="text-[var(--sb-text-muted)] font-normal">(+{hud.atRiskShardsThisRun}R)</span>
                   </div>
 
                   {hud.extractionWindowSec > 0 && (
@@ -844,99 +1062,105 @@ export const SignalBreacherApp: React.FC = () => {
                     </button>
                   )}
 
-                  <div
-                    className={`px-2 py-1 rounded border tabular-nums pointer-events-none ${
-                      hud.overclockReadyRatio >= 0.999
-                        ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200 font-bold'
-                        : 'border-slate-700/70 bg-[#0B0E14]/90 text-slate-400'
-                    }`}
-                  >
-                    {hud.overclockReadyRatio >= 0.999
-                      ? tr('hudOcReady')
-                      : `OC ${hud.overclockCooldownRemaining.toFixed(1)}s`}
-                  </div>
+                  {!showTouchPad && (
+                    <div
+                      className={`px-2 py-1 rounded border tabular-nums pointer-events-none ${
+                        hud.overclockReadyRatio >= 0.999
+                          ? 'border-[var(--sb-accent)]/60 bg-[var(--sb-accent-soft)] text-[var(--sb-accent)] font-bold'
+                          : 'border-[var(--sb-border)] bg-[var(--sb-surface)]/92 text-[var(--sb-text-muted)]'
+                      }`}
+                    >
+                      {hud.overclockReadyRatio >= 0.999
+                        ? tr('hudOcReady')
+                        : `OC ${hud.overclockCooldownRemaining.toFixed(1)}s`}
+                    </div>
+                  )}
 
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    data-testid="hud-studio-btn"
-                    title="Open In-Game Studio"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      e.currentTarget.blur();
-                      setStudioOpen(true);
-                    }}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    className="px-1.5 py-1 rounded border border-purple-400/50 bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 font-bold cursor-pointer"
-                  >
-                    {tr('hudStudio')}
-                  </button>
+                  {!compactHud && (
+                    <>
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        data-testid="hud-studio-btn"
+                        title="Open In-Game Studio"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          e.currentTarget.blur();
+                          setStudioOpen(true);
+                        }}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className="px-1.5 py-1 rounded border border-purple-400/50 bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 font-bold cursor-pointer"
+                      >
+                        {tr('hudStudio')}
+                      </button>
 
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    data-testid="hud-art-toggle"
-                    title="Switch Art Pipeline (Sprites vs Vector SDF)"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      e.currentTarget.blur();
-                      toggleArtMode();
-                    }}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    className={`px-1.5 py-1 rounded border cursor-pointer font-bold ${
-                      settings.artMode === 'nanobanana_sprites'
-                        ? 'border-amber-400/60 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                        : 'border-cyan-400/50 bg-[#0B0E14]/90 text-cyan-200 hover:border-cyan-300'
-                    }`}
-                  >
-                    {settings.artMode === 'nanobanana_sprites' ? 'SPR' : 'SDF'}
-                  </button>
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        data-testid="hud-art-toggle"
+                        title="Switch Art Pipeline (Sprites vs Vector SDF)"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          e.currentTarget.blur();
+                          toggleArtMode();
+                        }}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className={`px-1.5 py-1 rounded border cursor-pointer font-bold ${
+                          settings.artMode === 'nanobanana_sprites'
+                            ? 'border-[var(--sb-accent)]/60 bg-[var(--sb-accent-soft)] text-[var(--sb-accent)] hover:brightness-110'
+                            : 'border-[var(--sb-secondary)]/50 bg-[var(--sb-surface)]/92 text-[var(--sb-secondary)] hover:border-[var(--sb-secondary)]'
+                        }`}
+                      >
+                        {settings.artMode === 'nanobanana_sprites' ? 'SPR' : 'SDF'}
+                      </button>
 
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    title="Toggle Theater View"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      e.currentTarget.blur();
-                      setSettings((s) => ({
-                        ...s,
-                        viewMode: s.viewMode === 'theater' ? 'standard' : 'theater',
-                      }));
-                    }}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    className="px-1.5 py-1 rounded border border-slate-700/80 bg-[#0B0E14]/90 hover:border-cyan-400/50 text-slate-300 cursor-pointer"
-                  >
-                    {settings.viewMode === 'theater' ? 'STD' : 'THTR'}
-                  </button>
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    title="Toggle Fullscreen"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      e.currentTarget.blur();
-                      toggleFullscreen();
-                    }}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    className="px-1.5 py-1 rounded border border-slate-700/80 bg-[#0B0E14]/90 hover:border-cyan-400/50 text-slate-300 cursor-pointer"
-                  >
-                    {isFullscreen ? 'EXIT' : 'FS'}
-                  </button>
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    title="Toggle Mute"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      e.currentTarget.blur();
-                      setSettings((s) => ({ ...s, muted: !s.muted }));
-                    }}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    className="px-1.5 py-1 rounded border border-slate-700/80 bg-[#0B0E14]/90 hover:border-cyan-400/50 text-slate-300 cursor-pointer"
-                  >
-                    {settings.muted ? 'MUTE' : 'SFX'}
-                  </button>
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        title="Toggle Theater View"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          e.currentTarget.blur();
+                          setSettings((s) => ({
+                            ...s,
+                            viewMode: s.viewMode === 'theater' ? 'standard' : 'theater',
+                          }));
+                        }}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className="px-1.5 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/92 hover:border-[var(--sb-accent)]/60 text-[var(--sb-text-secondary)] cursor-pointer"
+                      >
+                        {settings.viewMode === 'theater' ? 'STD' : 'THTR'}
+                      </button>
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        title="Toggle Fullscreen"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          e.currentTarget.blur();
+                          toggleFullscreen();
+                        }}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className="px-1.5 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/92 hover:border-[var(--sb-accent)]/60 text-[var(--sb-text-secondary)] cursor-pointer"
+                      >
+                        {isFullscreen ? 'EXIT' : 'FS'}
+                      </button>
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        title="Toggle Mute"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          e.currentTarget.blur();
+                          setSettings((s) => ({ ...s, muted: !s.muted }));
+                        }}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className="px-1.5 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/92 hover:border-[var(--sb-accent)]/60 text-[var(--sb-text-secondary)] cursor-pointer"
+                      >
+                        {settings.muted ? 'MUTE' : 'SFX'}
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     tabIndex={-1}
@@ -947,7 +1171,9 @@ export const SignalBreacherApp: React.FC = () => {
                       setIsPaused((p) => !p);
                     }}
                     onPointerDown={(e) => e.stopPropagation()}
-                    className="px-2 py-1 rounded border border-cyan-400/40 bg-[#0B0E14]/90 hover:bg-cyan-400/20 text-cyan-200 font-bold cursor-pointer"
+                    className={`rounded border border-[var(--sb-accent)]/45 bg-[var(--sb-surface)]/92 hover:bg-[var(--sb-accent-soft)] text-[var(--sb-accent)] font-bold cursor-pointer ${
+                      compactHud ? 'px-3 py-1.5' : 'px-2 py-1'
+                    }`}
                   >
                     II
                   </button>
@@ -955,16 +1181,21 @@ export const SignalBreacherApp: React.FC = () => {
               </div>
             </div>
 
-            {/* Bottom Peripheral Loadout Dock (4 Active + 2/3 Passive Slots) */}
-            <div className="absolute inset-x-0 bottom-2 z-10 pointer-events-none px-3 flex items-end justify-between text-[10px] font-mono">
-              <div className="flex items-center gap-1.5" data-testid="hud-active-slots">
+            {/* Bottom Peripheral Loadout Dock (4 Active + 2/3 Passive Slots, responsive clearance for Touch OC Pad) */}
+            <div
+              className={`absolute inset-x-0 bottom-2 z-10 pointer-events-none px-2.5 sm:px-3 flex flex-wrap items-end justify-between gap-1.5 text-[11px] font-mono ${
+                showTouchPad ? 'pr-24' : ''
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-1.5" data-testid="hud-active-slots">
                 {Array.from({ length: hud.maxActiveSlots }).map((_, i) => {
                   const atk = hud.activeAttacks[i];
                   if (!atk) {
+                    if (compactHud) return null;
                     return (
                       <div
                         key={`empty-a-${i}`}
-                        className="px-2 py-1 rounded border border-slate-800/80 bg-[#0B0E14]/75 text-slate-600"
+                        className="px-2 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/80 text-[var(--sb-text-muted)]"
                       >
                         {tr('hudSlotEmpty', { n: i + 1 })}
                       </div>
@@ -977,45 +1208,79 @@ export const SignalBreacherApp: React.FC = () => {
                   return (
                     <div
                       key={atk.instanceId}
-                      className="px-2 py-1 rounded border bg-[#0B0E14]/88 text-slate-200 flex items-center gap-1.5"
+                      className="px-2 py-1 rounded border bg-[var(--sb-surface)]/90 text-[var(--sb-text)] flex items-center gap-1.5"
                       style={{ borderColor: `${atk.colorHex}66` }}
                     >
                       {iconSrc && (
                         <img
                           src={iconSrc}
                           alt={atk.name}
-                          className="w-4 h-4 rounded object-cover border border-slate-700"
+                          className="w-4 h-4 rounded object-cover border border-[var(--sb-border)]"
                         />
                       )}
                       <span style={{ color: atk.colorHex }} className="font-bold">
                         {atk.name}
                       </span>{' '}
-                      <span className="text-slate-400">
-                        Lv{atk.level} {atk.payload !== 'kinetic' ? `· ${atk.payload.toUpperCase()}` : ''}
+                      <span className="text-[var(--sb-text-muted)]">
+                        Lv{atk.level}
+                        {!compactHud && atk.payload !== 'kinetic' ? ` · ${atk.payload.toUpperCase()}` : ''}
                       </span>
                     </div>
                   );
                 })}
               </div>
 
-              <div className="flex items-center gap-1.5" data-testid="hud-passive-slots">
-                {Array.from({ length: hud.maxPassiveSlots }).map((_, i) => {
-                  const p = hud.passives[i];
-                  return (
-                    <div
-                      key={`pas-${i}`}
-                      className={`px-2 py-1 rounded border bg-[#0B0E14]/85 ${
-                        p
-                          ? 'border-emerald-400/45 text-emerald-300'
-                          : 'border-slate-800/80 text-slate-600'
-                      }`}
-                    >
-                      {p ? `${p.name} Lv${p.level}` : tr('hudPassive', { n: i + 1 })}
-                    </div>
-                  );
-                })}
-              </div>
+              {!compactHud && (
+                <div className="flex items-center gap-1.5" data-testid="hud-passive-slots">
+                  {Array.from({ length: hud.maxPassiveSlots }).map((_, i) => {
+                    const p = hud.passives[i];
+                    return (
+                      <div
+                        key={`pas-${i}`}
+                        className={`px-2 py-1 rounded border bg-[var(--sb-surface)]/88 ${
+                          p
+                            ? 'border-emerald-400/45 text-emerald-300'
+                            : 'border-[var(--sb-border)] text-[var(--sb-text-muted)]'
+                        }`}
+                      >
+                        {p ? `${p.name} Lv${p.level}` : tr('hudPassive', { n: i + 1 })}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
+
+            {showTouchPad && arenaInteractive && (
+              <TouchHudControls
+                readyRatio={hud.overclockReadyRatio}
+                cooldownRemaining={hud.overclockCooldownRemaining}
+                holdChargeRatio={hud.overclockHoldChargeRatio}
+                isHolding={hud.overclockHoldActive}
+                onHoldStart={(e) => {
+                  e.stopPropagation();
+                  audioRef.current?.unlock();
+                  musicRef.current?.unlock();
+                  try {
+                    e.currentTarget.setPointerCapture?.(e.pointerId);
+                  } catch {
+                    // Ignore
+                  }
+                  touchCtrlRef.current.setPadHoldActive(true);
+                  engineRef.current.setOverclockHoldActive(touchCtrlRef.current.isOverclockHeld());
+                }}
+                onHoldEnd={(e) => {
+                  e.stopPropagation();
+                  try {
+                    e.currentTarget.releasePointerCapture?.(e.pointerId);
+                  } catch {
+                    // Ignore
+                  }
+                  touchCtrlRef.current.setPadHoldActive(false);
+                  engineRef.current.setOverclockHoldActive(touchCtrlRef.current.isOverclockHeld());
+                }}
+              />
+            )}
           </>
         )}
 
@@ -1037,8 +1302,14 @@ export const SignalBreacherApp: React.FC = () => {
             }}
             onStartRun={startNewRun}
             onOpenUpgradeTree={openUpgradeTree}
-            onOpenMenu={(m) => setActiveMenu(m)}
+            onOpenMenu={(m) => {
+              audioRef.current?.unlock();
+              musicRef.current?.unlock();
+              setActiveMenu(m);
+            }}
             onOpenStudio={() => {
+              audioRef.current?.unlock();
+              musicRef.current?.unlock();
               setActiveMenu(null);
               setStudioOpen(true);
             }}
@@ -1055,6 +1326,7 @@ export const SignalBreacherApp: React.FC = () => {
             <StoryBeatOverlay
               storyBeat={hud.pendingStoryBeat}
               artMode={settings.artMode}
+              showKeyboardHints={!compactHud}
               getSlotSrc={getSlotSrc}
               onAdvance={() => {
                 audioRef.current?.unlock();
@@ -1080,6 +1352,7 @@ export const SignalBreacherApp: React.FC = () => {
             <LevelChoiceModal
               hud={hud}
               artMode={settings.artMode}
+              showKeyboardHints={!compactHud}
               getSlotSrc={getSlotSrc}
               onSelectOffer={handleSelectChoiceOffer}
               onReroll={() => {
@@ -1120,8 +1393,14 @@ export const SignalBreacherApp: React.FC = () => {
           <PauseOverlay
             onResume={() => setIsPaused(false)}
             onRestart={startNewRun}
-            onOpenMenu={(m) => setActiveMenu(m)}
+            onOpenMenu={(m) => {
+              audioRef.current?.unlock();
+              musicRef.current?.unlock();
+              setActiveMenu(m);
+            }}
             onOpenStudio={() => {
+              audioRef.current?.unlock();
+              musicRef.current?.unlock();
               setActiveMenu(null);
               setStudioOpen(true);
             }}
@@ -1156,10 +1435,17 @@ export const SignalBreacherApp: React.FC = () => {
             settings={settings}
             keyBindings={keyBindings}
             profileSnapshot={buildCurrentProfile()}
+            activeOstTrack={activeOstTrack}
+            isManualOst={manualOstTrackId !== null}
+            ostPaused={manualOstPaused}
             getSlotSrc={getSlotSrc}
             onClose={() => setActiveMenu(null)}
             onUpdateSettings={(patch) => setSettings((s) => ({ ...s, ...patch }))}
             onUpdateKeyBindings={(next) => setKeyBindings(next)}
+            onSelectOstTrack={handleSelectOstTrack}
+            onToggleOstPlayPause={handleToggleOstPlayPause}
+            onStepOstTrack={handleStepOstTrack}
+            onResumeAutoMood={handleResumeAutoMood}
             onResetSave={handleResetSave}
             onImportProfile={handleImportProfile}
           />
@@ -1168,6 +1454,7 @@ export const SignalBreacherApp: React.FC = () => {
         {studioOpen && (
           <InGameEditorOverlay
             artMode={settings.artMode}
+            themeId={settings.themeId}
             assetOverrides={assetOverrides}
             decorations={decorations}
             showDecorations={settings.showDecorations}
@@ -1175,8 +1462,12 @@ export const SignalBreacherApp: React.FC = () => {
             musicStyle={settings.musicStyle}
             musicVolume={settings.musicVolume}
             isActiveRun={hud.phase === RunPhase.ActiveRun}
+            activeOstTrack={activeOstTrack}
+            isManualOst={manualOstTrackId !== null}
+            ostPaused={manualOstPaused}
             getSlotSrc={getSlotSrc}
             onChangeArtMode={(mode) => setSettings((s) => ({ ...s, artMode: mode }))}
+            onChangeThemeId={(themeId) => setSettings((s) => ({ ...s, themeId }))}
             onUpdateAssetOverrides={setAssetOverrides}
             onUpdateDecorations={setDecorations}
             onToggleShowDecorations={(show) =>
@@ -1198,8 +1489,14 @@ export const SignalBreacherApp: React.FC = () => {
             onPreviewMood={(mood) => {
               audioRef.current?.unlock();
               musicRef.current?.unlock();
+              setManualOstTrackId(null);
+              setManualOstPaused(false);
               musicMoodPreviewRef.current = mood;
             }}
+            onSelectOstTrack={handleSelectOstTrack}
+            onToggleOstPlayPause={handleToggleOstPlayPause}
+            onStepOstTrack={handleStepOstTrack}
+            onResumeAutoMood={handleResumeAutoMood}
             onTriggerSandbox={(kind) => {
               audioRef.current?.unlock();
               engineRef.current.triggerSandboxEffect(kind);
@@ -1210,6 +1507,7 @@ export const SignalBreacherApp: React.FC = () => {
               if (pack.decorations) setDecorations(pack.decorations);
               setSettings((s) => ({
                 ...s,
+                themeId: pack.themeId ?? s.themeId,
                 shaderConfig: pack.shaderConfig ?? s.shaderConfig,
                 musicStyle: pack.musicStyle ?? s.musicStyle,
               }));
@@ -1224,7 +1522,7 @@ export const SignalBreacherApp: React.FC = () => {
         {placingDecorationKind !== null && (
           <div
             data-testid="placing-decoration-banner"
-            className="absolute top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg border border-amber-400/60 bg-[#0B0E14]/95 shadow-2xl flex items-center gap-3 text-xs font-mono text-amber-200"
+            className="absolute top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg border border-[var(--sb-accent)]/60 bg-[var(--sb-surface)]/95 shadow-2xl flex items-center gap-3 text-xs font-mono text-[var(--sb-accent)]"
           >
             <span>
               {tr('studioClickStageHint')} ({DECORATION_KIND_META[placingDecorationKind].label})
@@ -1237,7 +1535,7 @@ export const SignalBreacherApp: React.FC = () => {
                 setPlacingDecorationKind(null);
                 setStudioOpen(true);
               }}
-              className="px-2 py-0.5 rounded border border-slate-600 bg-slate-800 text-slate-200 cursor-pointer"
+              className="px-2 py-0.5 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] text-[var(--sb-text)] cursor-pointer"
             >
               {tr('studioDonePlacing')}
             </button>
@@ -1245,17 +1543,17 @@ export const SignalBreacherApp: React.FC = () => {
         )}
 
         {migrationBanner && (
-          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg border border-cyan-400/50 bg-[#0B0E14]/95 text-xs font-mono text-cyan-200 shadow-xl pointer-events-none">
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg border border-[var(--sb-accent)]/50 bg-[var(--sb-surface)]/95 text-xs font-mono text-[var(--sb-accent)] shadow-xl pointer-events-none">
             Legacy v1 save migrated to v2: 100% of spent Shards refunded to your wallet!
           </div>
         )}
 
         {toastAchievement && (
-          <div className="absolute bottom-11 right-4 z-50 px-4 py-2.5 rounded-lg border border-amber-400/60 bg-[#0B0E14]/95 shadow-xl pointer-events-none">
-            <div className="text-[10px] font-mono uppercase tracking-widest text-amber-400">
+          <div className="absolute bottom-11 right-4 z-50 px-4 py-2.5 rounded-lg border border-[var(--sb-accent)]/60 bg-[var(--sb-surface)]/95 shadow-xl pointer-events-none">
+            <div className="text-[10px] font-mono uppercase tracking-widest text-[var(--sb-accent)]">
               Achievement Unlocked · {toastAchievement.tier}
             </div>
-            <div className="text-sm font-bold text-slate-100">{toastAchievement.title}</div>
+            <div className="text-sm font-bold text-[var(--sb-text)]">{toastAchievement.title}</div>
           </div>
         )}
       </div>

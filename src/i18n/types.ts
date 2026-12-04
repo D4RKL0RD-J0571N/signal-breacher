@@ -65,6 +65,7 @@ export interface TranslationDictionary {
   // Settings & Menus
   menuClose: string;
   settingsLanguage: string;
+  settingsTheme: string;
   settingsMasterVolume: string;
   settingsSfxVolume: string;
   settingsMusicVolume: string;
@@ -79,6 +80,10 @@ export interface TranslationDictionary {
   settingsAutoPause: string;
   settingsSkipStory: string;
   settingsShowDecorations: string;
+  settingsTouchControls: string;
+  touchAuto: string;
+  touchAlways: string;
+  touchOff: string;
   settingsResetSave: string;
   settingsConfirmWipe: string;
   settingsCancel: string;
@@ -103,6 +108,7 @@ export interface TranslationDictionary {
   studioDonePlacing: string;
 
   // Music Style Names
+  musicFlowOst: string;
   musicCyberSynthwave: string;
   musicRetroArcade: string;
   musicDeepAmbient: string;

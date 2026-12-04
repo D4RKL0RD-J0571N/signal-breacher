@@ -1,14 +1,17 @@
 import type { NodeArchetype } from '../domain/breachDomain';
 import type { SignalAudioEvent } from '../engine/signalBreacherEngine';
+import { AudioAssetBank } from './audioAssetBank';
 
 export class SynthAudio {
   private ctx: AudioContext | null = null;
+  private readonly bank = new AudioAssetBank();
   private masterVolume = 0.75;
   private sfxVolume = 0.85;
   private muted = false;
 
   private lastPickupMs = -Infinity;
   private lastTickMs = -Infinity;
+  private readonly lastWeaponSfxMs = new Map<string, number>();
 
   setLevels(masterVolume: number, sfxVolume: number, muted: boolean): void {
     this.masterVolume = Math.max(0, Math.min(1, masterVolume));
@@ -38,6 +41,18 @@ export class SynthAudio {
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
     }
+    this.bank.preload(this.ctx);
+  }
+
+  private tryPlayBankWithThrottle(key: string, peakGain: number, minGapMs = 0, jitter = 0.04): boolean {
+    if (!this.ctx || peakGain <= 0.001) return false;
+    if (minGapMs > 0) {
+      const now = performance.now();
+      const prev = this.lastWeaponSfxMs.get(key) ?? -Infinity;
+      if (now - prev < minGapMs) return true; // Intentionally throttled without harsh double trigger
+      this.lastWeaponSfxMs.set(key, now);
+    }
+    return this.bank.playSample(this.ctx, key, peakGain, jitter);
   }
 
   processEvents(events: readonly SignalAudioEvent[]): void {
@@ -46,58 +61,102 @@ export class SynthAudio {
     if (gainScale <= 0.001) return;
 
     for (let i = 0; i < events.length; i++) {
-      const evt = events[i];
-      switch (evt.type) {
-        case 'pickup':
-          this.playPickup(evt.semitone, gainScale);
-          break;
-        case 'pulse_tick':
-          this.playPulseTick(evt.pitchStep, gainScale);
-          break;
-        case 'overclock':
-          this.playHeavySweep(220, 42, 0.18, 0.18 * gainScale);
-          break;
-        case 'shatter':
-          this.playShatter(evt.archetype, gainScale);
-          break;
-        case 'corruptor_drain':
-          this.playHeavySweep(140, 38, 0.18, 0.22 * gainScale);
-          break;
-        case 'core_hit':
-          this.playHeavySweep(120, 36, 0.22, 0.25 * gainScale);
-          break;
-        case 'core_critical':
-          this.playChimeSequence([311.13, 277.18], 0.09, gainScale);
-          break;
-        case 'level_up':
-          this.playChimeSequence([440, 554.37, 659.25], 0.05, gainScale);
-          break;
-        case 'fusion':
-          this.playChimeSequence([523.25, 659.25, 783.99, 1046.5], 0.055, gainScale);
-          break;
-        case 'elite_spawn':
-          this.playHeavySweep(95, 210, 0.26, 0.16 * gainScale);
-          break;
-        case 'boss_phase':
-          this.playHeavySweep(165, 42, 0.34, 0.22 * gainScale);
-          break;
-        case 'victory':
-          this.playChimeSequence([523.25, 659.25, 783.99, 1046.5], 0.065, gainScale);
-          break;
-        case 'defeat':
-          this.playChimeSequence([392, 329.63, 261.63], 0.09, gainScale);
-          break;
-        case 'comms_blip':
-          this.playCommsBlip(gainScale);
-          break;
-        case 'bolt_intercept':
-          this.playHeavySweep(620, 240, 0.07, 0.085 * gainScale);
-          break;
-      }
+      this.dispatchEvent(events[i], gainScale);
     }
   }
 
-  /** Plays a crisp two-tone radio transmission blip for Story Beats. */
+  private dispatchEvent(evt: SignalAudioEvent, gainScale: number): void {
+    switch (evt.type) {
+      case 'pickup':
+        this.playPickup(evt.semitone, gainScale);
+        break;
+      case 'pulse_tick':
+        this.playPulseTick(evt.pitchStep, gainScale);
+        break;
+      case 'overclock':
+        if (!this.tryPlayBankWithThrottle('overclock', 0.48 * gainScale, 60, 0.03)) {
+          this.playHeavySweep(220, 42, 0.18, 0.18 * gainScale);
+        }
+        break;
+      case 'rail_dart_shot':
+        if (!this.tryPlayBankWithThrottle('rail_dart_shot', 0.24 * gainScale, 65, 0.05)) {
+          this.playHeavySweep(520, 140, 0.06, 0.055 * gainScale);
+        }
+        break;
+      case 'cryo_shatter':
+        if (!this.tryPlayBankWithThrottle('cryo_shatter', 0.34 * gainScale, 75, 0.05)) {
+          this.playChimeSequence([1174.66, 880], 0.03, 0.55 * gainScale);
+        }
+        break;
+      case 'arc_zap':
+        if (!this.tryPlayBankWithThrottle('arc_zap', 0.28 * gainScale, 70, 0.06)) {
+          this.playHeavySweep(760, 210, 0.065, 0.075 * gainScale);
+        }
+        break;
+      case 'null_mine_detonate':
+        if (!this.tryPlayBankWithThrottle('null_mine_detonate', 0.42 * gainScale, 80, 0.04)) {
+          this.playHeavySweep(155, 36, 0.2, 0.2 * gainScale);
+        }
+        break;
+      case 'shatter':
+        this.playShatter(evt.archetype, gainScale);
+        break;
+      case 'corruptor_drain':
+        this.playHeavySweep(140, 38, 0.18, 0.22 * gainScale);
+        break;
+      case 'core_hit':
+        this.playHeavySweep(120, 36, 0.22, 0.25 * gainScale);
+        break;
+      case 'core_critical':
+        this.playChimeSequence([311.13, 277.18], 0.09, gainScale);
+        break;
+      case 'level_up':
+        if (!this.tryPlayBankWithThrottle('level_up', 0.45 * gainScale, 250, 0)) {
+          this.playChimeSequence([440, 554.37, 659.25], 0.05, gainScale);
+        }
+        break;
+      case 'fusion':
+        if (!this.tryPlayBankWithThrottle('fusion', 0.5 * gainScale, 250, 0)) {
+          this.playChimeSequence([523.25, 659.25, 783.99, 1046.5], 0.055, gainScale);
+        }
+        break;
+      case 'extraction_open':
+        if (!this.tryPlayBankWithThrottle('extraction_open', 0.45 * gainScale, 400, 0)) {
+          this.playChimeSequence([440, 659.25, 880], 0.06, gainScale);
+        }
+        break;
+      case 'elite_spawn':
+        this.playHeavySweep(95, 210, 0.26, 0.16 * gainScale);
+        break;
+      case 'boss_phase':
+        if (!this.tryPlayBankWithThrottle('boss_phase', 0.5 * gainScale, 300, 0)) {
+          this.playHeavySweep(165, 42, 0.34, 0.22 * gainScale);
+        }
+        break;
+      case 'victory':
+        if (!this.tryPlayBankWithThrottle('victory', 0.46 * gainScale, 400, 0)) {
+          this.playChimeSequence([523.25, 659.25, 783.99, 1046.5], 0.065, gainScale);
+        }
+        break;
+      case 'defeat':
+        if (!this.tryPlayBankWithThrottle('defeat', 0.46 * gainScale, 400, 0)) {
+          this.playChimeSequence([392, 329.63, 261.63], 0.09, gainScale);
+        }
+        break;
+      case 'comms_blip':
+        if (!this.tryPlayBankWithThrottle('comms_blip', 0.36 * gainScale, 120, 0.02)) {
+          this.playCommsBlip(gainScale);
+        }
+        break;
+      case 'bolt_intercept':
+        if (!this.tryPlayBankWithThrottle('bolt_intercept', 0.24 * gainScale, 55, 0.05)) {
+          this.playHeavySweep(620, 240, 0.07, 0.085 * gainScale);
+        }
+        break;
+    }
+  }
+
+  /** Plays a crisp two-tone radio transmission blip fallback for Story Beats. */
   private playCommsBlip(gainScale: number): void {
     if (!this.ctx || gainScale <= 0.001) return;
     const t = this.ctx.currentTime;
@@ -166,8 +225,9 @@ export class SynthAudio {
     this.unlock();
     const gainScale = this.getEffectiveGain();
     if (!this.ctx || gainScale <= 0.001) return;
-    const t = this.ctx.currentTime;
+    if (this.bank.playSample(this.ctx, 'comms_blip', 0.34 * gainScale, 0.03)) return;
 
+    const t = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = 'triangle';

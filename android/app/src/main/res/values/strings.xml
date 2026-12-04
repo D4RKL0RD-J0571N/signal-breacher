@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Signal Breacher</string>
+    <string name="title_activity_main">Signal Breacher</string>
+    <string name="package_name">com.d4rkl0rd.signalbreacher</string>
+    <string name="custom_url_scheme">com.d4rkl0rd.signalbreacher</string>
+</resources>

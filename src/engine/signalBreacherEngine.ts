@@ -86,6 +86,11 @@ export type SignalAudioEvent =
   | { type: 'fusion' }
   | { type: 'elite_spawn' }
   | { type: 'boss_phase' }
+  | { type: 'extraction_open' }
+  | { type: 'rail_dart_shot' }
+  | { type: 'cryo_shatter' }
+  | { type: 'arc_zap' }
+  | { type: 'null_mine_detonate' }
   | { type: 'victory' }
   | { type: 'defeat' }
   | { type: 'comms_blip' }
@@ -190,6 +195,8 @@ export interface HudSnapshot {
   overclockCooldownRemaining: number;
   overclockCooldownSec: number;
   overclockReadyRatio: number;
+  overclockHoldChargeRatio: number;
+  overclockHoldActive: boolean;
   activeAttacks: AttackInstance[];
   maxActiveSlots: number;
   passives: PassiveInstance[];
@@ -279,17 +286,17 @@ function archetypeToKindNum(archetype: NodeArchetype): number {
 function archetypeRgb(archetype: NodeArchetype): [number, number, number] {
   switch (archetype) {
     case 'square':
-      return [34 / 255, 211 / 255, 238 / 255];
+      return [251 / 255, 113 / 255, 133 / 255]; // Crimson-Coral Swarmer (0% cyan collision)
     case 'hex':
-      return [14 / 255, 165 / 255, 233 / 255];
+      return [234 / 255, 88 / 255, 12 / 255]; // Molten Rust-Orange Bastion
     case 'gold':
       return [245 / 255, 158 / 255, 11 / 255];
     case 'corruptor':
       return [244 / 255, 63 / 255, 94 / 255];
     case 'elite_aegis':
-      return [129 / 255, 140 / 255, 248 / 255];
+      return [225 / 255, 29 / 255, 72 / 255]; // Imperial Rose-Crimson Warden
     case 'elite_vortex':
-      return [192 / 255, 132 / 255, 252 / 255];
+      return [217 / 255, 70 / 255, 239 / 255]; // Void Magenta Warden
     case 'boss_nullifier':
       return [244 / 255, 63 / 255, 94 / 255];
   }
@@ -361,6 +368,8 @@ export class SignalBreacherEngine {
   private cursorY = 180;
   private spawnTimer = 0;
   private overclockCooldownRemaining = 0;
+  private overclockHoldActive = false;
+  private overclockHoldSec = 0;
 
   private lastRunSummary: RunSummarySnapshot | null = null;
 
@@ -534,6 +543,8 @@ export class SignalBreacherEngine {
       scannerRadius: 60,
       vacuumRadius: this.research.vacuumRadius,
       overclockReadyRatio: 1,
+      overclockHoldChargeRatio: 0,
+      overclockHoldActive: false,
       coreX: CORE_X,
       coreY: CORE_Y,
       coreRadius: CORE_RADIUS,
@@ -599,6 +610,14 @@ export class SignalBreacherEngine {
   setCursor(x: number, y: number): void {
     this.cursorX = Math.max(0, Math.min(ARENA_WIDTH, x));
     this.cursorY = Math.max(0, Math.min(ARENA_HEIGHT, y));
+  }
+
+  /** Enables or releases continuous Press-and-Hold Overclock charging + magnet boost. */
+  setOverclockHoldActive(active: boolean): void {
+    this.overclockHoldActive = active;
+    if (!active) {
+      this.overclockHoldSec = 0;
+    }
   }
 
   setSelectedOperator(operatorId: string): boolean {
@@ -856,6 +875,8 @@ export class SignalBreacherEngine {
     this.lastCoreDamageSource = 'Overwhelmed by firewall threats';
     this.spawnTimer = 0;
     this.overclockCooldownRemaining = 0;
+    this.overclockHoldActive = false;
+    this.overclockHoldSec = 0;
     this.pendingChoice = null;
     this.pendingReplacementOffer = null;
     this.pendingStoryBeat = null;
@@ -1168,8 +1189,8 @@ export class SignalBreacherEngine {
     const cx = this.cursorX;
     const cy = this.cursorY;
     if (kind === 'shockwave') {
-      this.spawnShockwave(cx, cy, 14, 130, 4, 0.32, 34 / 255, 211 / 255, 238 / 255);
-      this.effects.spawnParticleBurst(cx, cy, 18, 60, 190, 34 / 255, 211 / 255, 238 / 255, () => this.nextRng(), 3.2);
+      this.spawnShockwave(cx, cy, 14, 130, 4, 0.32, 245 / 255, 158 / 255, 11 / 255);
+      this.effects.spawnParticleBurst(cx, cy, 18, 60, 190, 245 / 255, 158 / 255, 11 / 255, () => this.nextRng(), 3.2);
       this.addTrauma(0.24);
       this.pushAudioEvent({ type: 'overclock' });
     } else if (kind === 'shatter') {
@@ -1290,7 +1311,7 @@ export class SignalBreacherEngine {
     if (platingLvl > 0 && this.reactivePlatingCd <= 0 && this.coreIntegrity > 0) {
       this.reactivePlatingCd = 10;
       this.coreShieldTimer = 1.0 * platingLvl;
-      this.spawnShockwave(CORE_X, CORE_Y, 28, 220, 4.5, 0.32, 34 / 255, 211 / 255, 238 / 255);
+      this.spawnShockwave(CORE_X, CORE_Y, 28, 220, 4.5, 0.32, 245 / 255, 158 / 255, 11 / 255);
       for (let i = 0; i < MAX_NODES; i++) {
         const n = this.nodes[i];
         if (!n.active || n.dissolving || n.isBoss) continue;
@@ -1541,6 +1562,7 @@ export class SignalBreacherEngine {
       this.addTrauma(0.32);
       this.elitesDefeatedThisRun += 1;
       this.extractionWindowSec = 14;
+      this.pushAudioEvent({ type: 'extraction_open' });
       this.spawnFloatingText(node.x, node.y - 26, 'EXTRACTION OPEN (14s)', '#34D399');
     }
 
@@ -1664,9 +1686,9 @@ export class SignalBreacherEngine {
       radius,
       4.5,
       0.28,
-      34 / 255,
-      211 / 255,
-      238 / 255
+      245 / 255,
+      158 / 255,
+      11 / 255
     );
     this.addTrauma(0.36);
     this.effects.spawnParticleBurst(
@@ -1675,9 +1697,9 @@ export class SignalBreacherEngine {
       14,
       65,
       205,
-      34 / 255,
-      211 / 255,
-      238 / 255,
+      251 / 255,
+      191 / 255,
+      36 / 255,
       () => this.nextRng(),
       3.1
     );
@@ -1890,6 +1912,7 @@ export class SignalBreacherEngine {
           const t = this.nodes[seedIdx];
           const [r, g, b] = hexToRgbTuple(atk.colorHex);
           this.spawnArc(this.cursorX, this.cursorY, t.x, t.y, r, g, b);
+          this.pushAudioEvent({ type: atk.payload === 'freeze' ? 'cryo_shatter' : 'arc_zap' });
           this.applyDamageToNode(seedIdx, atk.damage, {
             payload: atk.payload,
             isPulseOrChain: true,
@@ -1912,6 +1935,7 @@ export class SignalBreacherEngine {
         this.spawnShockwave(this.cursorX, this.cursorY, 12, effR, 3.6, 0.26, r, g, b);
         this.interceptEnemyBoltsInCircle(this.cursorX, this.cursorY, effR);
         const isSingularity = atk.fusionRecipeId === 'evo_singularity_virus';
+        this.pushAudioEvent({ type: atk.payload === 'freeze' ? 'cryo_shatter' : 'pulse_tick', pitchStep: this.combo });
         for (let i = 0; i < MAX_NODES; i++) {
           const node = this.nodes[i];
           if (!node.active || node.dissolving) continue;
@@ -1954,6 +1978,7 @@ export class SignalBreacherEngine {
         const spread = count > 1 ? 0.22 : 0;
         const pierce = ignoreArmor ? 2 : 0;
         const rico = atk.modifiers.includes('mod_ricochet') ? 2 : 0;
+        this.pushAudioEvent({ type: atk.payload === 'freeze' ? 'cryo_shatter' : 'rail_dart_shot' });
         for (let p = 0; p < count; p++) {
           const offset = count === 1 ? 0 : (p - (count - 1) * 0.5) * spread;
           const ang = baseAngle + offset;
@@ -2100,6 +2125,7 @@ export class SignalBreacherEngine {
           }
         }
         if (triggered) {
+          this.pushAudioEvent({ type: 'null_mine_detonate' });
           this.spawnShockwave(p.x, p.y, 10, p.radius, 3.5, 0.25, p.r, p.g, p.b);
           this.interceptEnemyBoltsInCircle(p.x, p.y, p.radius);
           for (let nIdx = 0; nIdx < MAX_NODES; nIdx++) {
@@ -2547,6 +2573,8 @@ export class SignalBreacherEngine {
     this.pendingChoice = null;
     this.pendingReplacementOffer = null;
     this.pendingStoryBeat = null;
+    this.overclockHoldActive = false;
+    this.overclockHoldSec = 0;
     this.phase = RunPhase.RunSummary;
   }
 
@@ -2585,6 +2613,19 @@ export class SignalBreacherEngine {
     if (this.phase !== RunPhase.ActiveRun) return;
 
     this.overclockCooldownRemaining = Math.max(0, this.overclockCooldownRemaining - simDt);
+    if (this.overclockHoldActive) {
+      if (this.overclockCooldownRemaining <= 0) {
+        this.overclockHoldSec += simDt;
+        if (this.overclockHoldSec >= 0.28) {
+          this.triggerOverclockPulse();
+          this.overclockHoldSec = 0;
+        }
+      } else {
+        this.overclockHoldSec = 0;
+      }
+    } else if (this.overclockHoldSec > 0) {
+      this.overclockHoldSec = Math.max(0, this.overclockHoldSec - simDt * 3.5);
+    }
     if (this.coreShieldTimer > 0) this.coreShieldTimer = Math.max(0, this.coreShieldTimer - simDt);
     if (this.reactivePlatingCd > 0) this.reactivePlatingCd = Math.max(0, this.reactivePlatingCd - simDt);
     if (this.extractionWindowSec > 0) {
@@ -2673,12 +2714,13 @@ export class SignalBreacherEngine {
     this.stepProjectiles(simDt);
     if (this.phase !== RunPhase.ActiveRun) return;
 
-    // Shard Pool physics & vacuum
+    // Shard Pool physics & vacuum (+28% magnet focus while holding Overclock)
+    const vacuumMult = this.overclockHoldActive ? 1.28 : 1.0;
     this.shardPool.step(
       simDt,
       this.cursorX,
       this.cursorY,
-      this.getEffectiveVacuumRadius(),
+      this.getEffectiveVacuumRadius() * vacuumMult,
       this.shardStepResult
     );
     if (this.shardStepResult.collectedValue > 0) {
@@ -2873,7 +2915,7 @@ export class SignalBreacherEngine {
       boss.bossExposedTimer = 3.2;
       boss.bossShieldTimer = 0;
       this.spawnShockwave(boss.x, boss.y, 24, 160, 4, 0.3, 244 / 255, 63 / 255, 94 / 255);
-      this.spawnFloatingText(boss.x, boss.y - 36, `PHASE ${boss.bossPhase} · EXPOSED!`, '#67E8F9');
+      this.spawnFloatingText(boss.x, boss.y - 36, `PHASE ${boss.bossPhase} · EXPOSED!`, '#FBBF24');
       this.pushAudioEvent({ type: 'boss_phase' });
       this.spawnPerimeterEnemy('corruptor');
     }
@@ -2899,7 +2941,7 @@ export class SignalBreacherEngine {
       boss.bossShieldTimer = Math.max(0, boss.bossShieldTimer - simDt);
       if (boss.bossShieldTimer <= 0) {
         boss.bossExposedTimer = 3.0;
-        this.spawnFloatingText(boss.x, boss.y - 30, 'SHIELD DOWN · EXPOSED', '#67E8F9');
+        this.spawnFloatingText(boss.x, boss.y - 30, 'SHIELD DOWN · EXPOSED', '#FBBF24');
       }
     } else if (boss.bossPhase >= 2) {
       boss.bossShieldTimer = 4.5;
@@ -3036,9 +3078,9 @@ export class SignalBreacherEngine {
         this.nodeSoA.g[nCount] = 80 / 255;
         this.nodeSoA.b[nCount] = 95 / 255;
       } else {
-        this.nodeSoA.r[nCount] = 34 / 255;
-        this.nodeSoA.g[nCount] = 211 / 255;
-        this.nodeSoA.b[nCount] = 238 / 255;
+        this.nodeSoA.r[nCount] = 245 / 255;
+        this.nodeSoA.g[nCount] = 158 / 255;
+        this.nodeSoA.b[nCount] = 11 / 255;
       }
       nCount++;
     }
@@ -3104,6 +3146,8 @@ export class SignalBreacherEngine {
     const ocCd = this.getEffectiveOverclockCooldown();
     this.renderFrame.overclockReadyRatio =
       ocCd > 0 ? Math.max(0, 1 - this.overclockCooldownRemaining / ocCd) : 1;
+    this.renderFrame.overclockHoldChargeRatio = Math.min(1, this.overclockHoldSec / 0.28);
+    this.renderFrame.overclockHoldActive = this.overclockHoldActive;
 
     this.renderFrame.coreIntegrity = this.coreIntegrity;
     this.renderFrame.maxCoreIntegrity = this.maxCoreIntegrity;
@@ -3181,6 +3225,8 @@ export class SignalBreacherEngine {
       overclockCooldownSec: ocCd,
       overclockReadyRatio:
         ocCd > 0 ? Math.max(0, 1 - this.overclockCooldownRemaining / ocCd) : 1,
+      overclockHoldChargeRatio: Math.min(1, this.overclockHoldSec / 0.28),
+      overclockHoldActive: this.overclockHoldActive,
       activeAttacks: this.activeAttacks.map((a) => ({
         ...a,
         modifiers: [...a.modifiers],

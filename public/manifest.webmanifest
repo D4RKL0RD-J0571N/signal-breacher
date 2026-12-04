@@ -1,0 +1,17 @@
+{
+  "name": "Signal Breacher",
+  "short_name": "Signal Breacher",
+  "description": "AEGIS-9 orbital defense roguelite with hold-to-overclock touch controls, modular weapon fusions, and Music Flow OST.",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0E0F11",
+  "theme_color": "#F59E0B",
+  "icons": [
+    {
+      "src": "./assets/nanobanana/title_emblem.png",
+      "sizes": "256x256",
+      "type": "image/png"
+    }
+  ]
+}

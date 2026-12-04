@@ -6,6 +6,7 @@ import {
   type AssetSlotId,
 } from '../assets/assetPackRegistry';
 import type { MusicStyleId } from '../audio/musicEngine';
+import type { OstTrackDef, OstTrackId } from '../audio/ostRegistry';
 import { BreachStatDomain, type NodeArchetype } from '../domain/breachDomain';
 import {
   ATTACK_DEFINITIONS,
@@ -25,7 +26,10 @@ import {
   type GameSettings,
   type KeyBindings,
   type SaveProfile,
+  type TouchControlsMode,
 } from '../persistence/settingsStore';
+import { THEME_OPTIONS, type ThemeId } from '../themes/themeRegistry';
+import { OstJukeboxWidget } from './OstJukeboxWidget';
 import type { ShellMenuKind } from './TitleAndSummaryOverlays';
 
 interface GameMenusOverlayProps {
@@ -33,21 +37,28 @@ interface GameMenusOverlayProps {
   settings: GameSettings;
   keyBindings: KeyBindings;
   profileSnapshot: SaveProfile;
+  activeOstTrack: OstTrackDef;
+  isManualOst: boolean;
+  ostPaused: boolean;
   getSlotSrc: (slotId: AssetSlotId) => string | null;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onUpdateKeyBindings: (next: KeyBindings) => void;
+  onSelectOstTrack: (trackId: OstTrackId) => void;
+  onToggleOstPlayPause: () => void;
+  onStepOstTrack: (delta: -1 | 1) => void;
+  onResumeAutoMood: () => void;
   onResetSave: () => void;
   onImportProfile: (profile: SaveProfile) => void;
 }
 
 const CODEX_ENEMIES: Array<{ arch: NodeArchetype; color: string; role: string }> = [
-  { arch: 'square', color: '#22D3EE', role: 'Swarm Packet — rushes Core in packs; cleared efficiently by Pulse/Chain.' },
-  { arch: 'hex', color: '#818CF8', role: 'Armored Bastion — 4 flat Armor; weak to Rail Dart Pierce or Corruption shred.' },
+  { arch: 'square', color: '#FB7185', role: 'Swarm Packet — rushes Core in packs; cleared efficiently by Pulse/Chain.' },
+  { arch: 'hex', color: '#EA580C', role: 'Armored Bastion — 4 flat Armor; weak to Rail Dart Pierce or Corruption shred.' },
   { arch: 'gold', color: '#F59E0B', role: 'Shard Harvester — flees cursor and siphons dropped shards before warping away.' },
   { arch: 'corruptor', color: '#F43F5E', role: 'Corruptor Spire — orbits AEGIS-9 at 255px firing interceptable Void Bolts & 3.2s drain tethers.' },
-  { arch: 'elite_aegis', color: '#818CF8', role: 'Aegis Warden — Stage 3 Elite leading escort wings with -40% damage aura; opens Extraction on defeat.' },
-  { arch: 'elite_vortex', color: '#C084FC', role: 'Vortex Warden — Stage 5 Elite sweeping figure-8 lanes with plasma volleys and inward wave pull.' },
+  { arch: 'elite_aegis', color: '#E11D48', role: 'Aegis Warden — Stage 3 Elite leading escort wings with -40% damage aura; opens Extraction on defeat.' },
+  { arch: 'elite_vortex', color: '#D946EF', role: 'Vortex Warden — Stage 5 Elite sweeping figure-8 lanes with plasma volleys and inward wave pull.' },
   { arch: 'boss_nullifier', color: '#FB7185', role: 'Nullifier Sovereign — 3-phase Sector Boss with Void Bolt salvos, Galaga wings, Crimson Lance, and Shield/Exposed windows.' },
 ];
 
@@ -56,10 +67,17 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
   settings,
   keyBindings,
   profileSnapshot,
+  activeOstTrack,
+  isManualOst,
+  ostPaused,
   getSlotSrc,
   onClose,
   onUpdateSettings,
   onUpdateKeyBindings,
+  onSelectOstTrack,
+  onToggleOstPlayPause,
+  onStepOstTrack,
+  onResumeAutoMood,
   onResetSave,
   onImportProfile,
 }) => {
@@ -106,6 +124,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
   };
 
   const musicStyleOptions: Array<{ id: MusicStyleId; label: string }> = [
+    { id: 'music_flow_ost', label: t('musicFlowOst') },
     { id: 'cyber_synthwave', label: t('musicCyberSynthwave') },
     { id: 'retro_arcade', label: t('musicRetroArcade') },
     { id: 'deep_ambient', label: t('musicDeepAmbient') },
@@ -113,12 +132,12 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
 
   return (
     <div
-      className="absolute inset-0 z-40 flex items-center justify-center bg-[#07090E]/86 p-4 select-none"
+      className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 backdrop-blur-[2px] p-2 sm:p-4 select-none"
       data-testid={`modal-${menu}`}
     >
-      <div className="w-full max-w-2xl max-h-[90%] flex flex-col rounded-xl border border-cyan-400/30 bg-[#0B0E14] shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3 border-b border-slate-800 bg-[#07090E]">
-          <h2 className="text-base font-bold font-mono tracking-wide text-cyan-300">
+      <div className="w-full max-w-2xl max-h-[94%] flex flex-col rounded-xl border border-[var(--sb-accent)]/35 bg-[var(--sb-surface)] shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-2.5 sm:py-3 border-b border-[var(--sb-border)] bg-[var(--sb-bg)]">
+          <h2 className="text-sm sm:text-base font-bold font-mono tracking-wide text-[var(--sb-accent)]">
             {menuTitle[menu]}
           </h2>
           <button
@@ -129,23 +148,81 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
               e.currentTarget.blur();
               onClose();
             }}
-            className="px-3 py-1 rounded border border-slate-700 bg-slate-900 hover:border-cyan-400/60 text-xs font-mono text-slate-300 cursor-pointer"
+            className="px-3 py-1.5 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-accent)]/60 text-xs font-mono text-[var(--sb-text-secondary)] hover:text-[var(--sb-text)] cursor-pointer"
           >
             {t('menuClose')}
           </button>
         </div>
 
-        <div className="p-5 overflow-y-auto sb-scroll text-xs text-slate-200 space-y-4">
+        <div className="p-3.5 sm:p-5 overflow-y-auto sb-scroll text-xs text-[var(--sb-text)] space-y-4">
           {menu === 'settings' && (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[var(--sb-text)]">{t('settingsTheme')}</span>
+                    <select
+                      data-testid="settings-theme-select"
+                      value={settings.themeId}
+                      onChange={(e) => onUpdateSettings({ themeId: e.target.value as ThemeId })}
+                      className="rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] px-2.5 py-1 text-xs font-mono text-[var(--sb-accent)]"
+                    >
+                      {THEME_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {THEME_OPTIONS.map((opt) => {
+                      const active = settings.themeId === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          tabIndex={-1}
+                          data-testid={`settings-theme-swatch-${opt.id}`}
+                          onClick={(e) => {
+                            e.currentTarget.blur();
+                            onUpdateSettings({ themeId: opt.id });
+                          }}
+                          className={`p-2 rounded-lg border text-left transition cursor-pointer ${
+                            active
+                              ? 'border-[var(--sb-accent)] bg-[var(--sb-accent-soft)]'
+                              : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-border-strong)]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5 mb-1">
+                            <span
+                              className="w-3 h-3 rounded-sm border border-white/15"
+                              style={{ backgroundColor: opt.swatches[0] }}
+                            />
+                            <span
+                              className="w-3 h-3 rounded-sm"
+                              style={{ backgroundColor: opt.swatches[1] }}
+                            />
+                            <span
+                              className="w-3 h-3 rounded-sm"
+                              style={{ backgroundColor: opt.swatches[2] }}
+                            />
+                          </div>
+                          <div className="font-mono text-[10px] font-bold text-[var(--sb-text)] truncate">
+                            {opt.label}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <label className="block space-y-1.5">
-                  <div className="font-mono text-slate-200">{t('settingsLanguage')}</div>
+                  <div className="font-mono text-[var(--sb-text)]">{t('settingsLanguage')}</div>
                   <select
                     data-testid="settings-locale-select"
                     value={locale}
                     onChange={(e) => onUpdateSettings({ locale: e.target.value as LocaleId })}
-                    className="w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-cyan-200"
+                    className="w-full rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] px-2.5 py-1.5 text-xs font-mono text-[var(--sb-accent)]"
                   >
                     {LOCALE_OPTIONS.map((opt) => (
                       <option key={opt.id} value={opt.id}>
@@ -156,14 +233,14 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                 </label>
 
                 <label className="block space-y-1.5">
-                  <div className="font-mono text-slate-200">{t('settingsMusicStyle')}</div>
+                  <div className="font-mono text-[var(--sb-text)]">{t('settingsMusicStyle')}</div>
                   <select
                     data-testid="settings-music-style"
                     value={settings.musicStyle}
                     onChange={(e) =>
                       onUpdateSettings({ musicStyle: e.target.value as MusicStyleId })
                     }
-                    className="w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-cyan-200"
+                    className="w-full rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] px-2.5 py-1.5 text-xs font-mono text-[var(--sb-accent)]"
                   >
                     {musicStyleOptions.map((opt) => (
                       <option key={opt.id} value={opt.id}>
@@ -176,7 +253,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                 <label className="block space-y-1.5">
                   <div className="flex justify-between font-mono">
                     <span>{t('settingsMasterVolume')}</span>
-                    <span className="text-cyan-300 tabular-nums">
+                    <span className="text-[var(--sb-accent)] tabular-nums">
                       {Math.round(settings.masterVolume * 100)}%
                     </span>
                   </div>
@@ -195,7 +272,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                 <label className="block space-y-1.5">
                   <div className="flex justify-between font-mono">
                     <span>{t('settingsSfxVolume')}</span>
-                    <span className="text-cyan-300 tabular-nums">
+                    <span className="text-[var(--sb-accent)] tabular-nums">
                       {Math.round(settings.sfxVolume * 100)}%
                     </span>
                   </div>
@@ -214,7 +291,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                 <label className="block space-y-1.5">
                   <div className="flex justify-between font-mono">
                     <span>{t('settingsMusicVolume')}</span>
-                    <span className="text-cyan-300 tabular-nums">
+                    <span className="text-[var(--sb-accent)] tabular-nums">
                       {Math.round(settings.musicVolume * 100)}%
                     </span>
                   </div>
@@ -234,7 +311,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                 <label className="block space-y-1.5">
                   <div className="flex justify-between font-mono">
                     <span>{t('settingsScreenShake')}</span>
-                    <span className="text-cyan-300 tabular-nums">
+                    <span className="text-[var(--sb-accent)] tabular-nums">
                       {settings.screenShakePct}%
                     </span>
                   </div>
@@ -248,6 +325,22 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                     }
                     className="w-full sb-range"
                   />
+                </label>
+
+                <label className="sm:col-span-2 block space-y-1.5">
+                  <div className="font-mono text-[var(--sb-text)]">{t('settingsTouchControls')}</div>
+                  <select
+                    data-testid="settings-touch-select"
+                    value={settings.touchControls}
+                    onChange={(e) =>
+                      onUpdateSettings({ touchControls: e.target.value as TouchControlsMode })
+                    }
+                    className="w-full rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] px-2.5 py-1.5 text-xs font-mono text-[var(--sb-accent)]"
+                  >
+                    <option value="auto">{t('touchAuto')}</option>
+                    <option value="always">{t('touchAlways')}</option>
+                    <option value="off">{t('touchOff')}</option>
+                  </select>
                 </label>
               </div>
 
@@ -267,23 +360,23 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                 ).map(([field, label]) => (
                   <label
                     key={field}
-                    className="flex items-center justify-between p-2.5 rounded-lg border border-slate-800 bg-slate-900/60 cursor-pointer"
+                    className="flex items-center justify-between p-2.5 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)]/80 cursor-pointer"
                   >
-                    <span className="text-slate-200">{label}</span>
+                    <span className="text-[var(--sb-text)]">{label}</span>
                     <input
                       type="checkbox"
                       checked={Boolean(settings[field])}
                       onChange={(e) =>
                         onUpdateSettings({ [field]: e.target.checked } as Partial<GameSettings>)
                       }
-                      className="h-4 w-4 accent-cyan-400"
+                      className="h-4 w-4 accent-[var(--sb-accent)]"
                     />
                   </label>
                 ))}
               </div>
 
-              <div className="pt-3 border-t border-slate-800 flex items-center justify-between">
-                <span className="text-slate-400">Local Profile, Codex &amp; Research Lattice</span>
+              <div className="pt-3 border-t border-[var(--sb-border)] flex items-center justify-between">
+                <span className="text-[var(--sb-text-muted)]">Local Profile, Codex &amp; Research Lattice</span>
                 {!confirmWipe ? (
                   <button
                     type="button"
@@ -306,7 +399,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                         onResetSave();
                         setConfirmWipe(false);
                       }}
-                      className="px-3 py-1.5 rounded bg-rose-500 hover:bg-rose-400 text-slate-950 font-bold cursor-pointer"
+                      className="px-3 py-1.5 rounded bg-rose-500 hover:bg-rose-400 text-zinc-950 font-bold cursor-pointer"
                     >
                       {t('settingsConfirmWipe')}
                     </button>
@@ -317,7 +410,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                         e.currentTarget.blur();
                         setConfirmWipe(false);
                       }}
-                      className="px-2.5 py-1.5 rounded border border-slate-700 text-slate-300 cursor-pointer"
+                      className="px-2.5 py-1.5 rounded border border-[var(--sb-border)] text-[var(--sb-text-secondary)] cursor-pointer"
                     >
                       {t('settingsCancel')}
                     </button>
@@ -330,16 +423,16 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
           {menu === 'controls' && (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="p-3 rounded-lg border border-slate-800 bg-slate-900/60">
-                  <div className="text-cyan-300 font-mono font-bold mb-1">MOUSE SWEEP</div>
-                  <p className="text-slate-300">
-                    Aim scanner, pulses, mines, and Core-launched darts; sweep across dropped shards to vacuum.
+                <div className="p-3 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)]/80">
+                  <div className="text-[var(--sb-accent)] font-mono font-bold mb-1">ANDROID TOUCH &amp; DRAG</div>
+                  <p className="text-[var(--sb-text-secondary)] leading-relaxed">
+                    Drag anywhere to aim &amp; vacuum shards. Keep pressing the screen or hold the bottom-right OVERCLOCK pad to charge (+28% magnet pull) and continuously fire Overclock Pulses.
                   </p>
                 </div>
-                <div className="p-3 rounded-lg border border-slate-800 bg-slate-900/60">
-                  <div className="text-cyan-300 font-mono font-bold mb-1">LEFT-CLICK / 1-3</div>
-                  <p className="text-slate-300">
-                    Left-Click fires Overclock Pulse. Keys 1, 2, 3 pick cards during Level-Up; F opens Fusion Lab.
+                <div className="p-3 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)]/80">
+                  <div className="text-[var(--sb-accent)] font-mono font-bold mb-1">DESKTOP MOUSE / KEYS 1–3</div>
+                  <p className="text-[var(--sb-text-secondary)] leading-relaxed">
+                    Mouse aims; Left-Click or Space fires (and holds) Overclock Pulse. Keys 1–3 pick cards; F opens Fusion Lab.
                   </p>
                 </div>
               </div>
@@ -357,9 +450,9 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                   return (
                     <div
                       key={action}
-                      className="flex items-center justify-between p-2.5 rounded-lg border border-slate-800 bg-slate-900/60"
+                      className="flex items-center justify-between p-2.5 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)]/80"
                     >
-                      <span className="font-medium text-slate-200">{label}</span>
+                      <span className="font-medium text-[var(--sb-text)]">{label}</span>
                       <button
                         type="button"
                         tabIndex={-1}
@@ -370,8 +463,8 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                         }}
                         className={`px-3 py-1 rounded font-mono font-bold border cursor-pointer ${
                           listening
-                            ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                            : 'border-cyan-400/40 bg-slate-800 text-cyan-300 hover:border-cyan-300'
+                            ? 'border-[var(--sb-accent)] bg-[var(--sb-accent-soft)] text-[var(--sb-accent)]'
+                            : 'border-[var(--sb-accent)]/40 bg-[var(--sb-elevated)] text-[var(--sb-accent)] hover:border-[var(--sb-accent)]'
                         }`}
                       >
                         {listening ? 'PRESS ANY KEY...' : formatKeyCodeLabel(keyBindings[action])}
@@ -389,7 +482,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                     e.currentTarget.blur();
                     onUpdateKeyBindings(createDefaultKeyBindings());
                   }}
-                  className="px-3 py-1.5 rounded border border-slate-700 bg-slate-900 hover:border-slate-500 text-slate-300 cursor-pointer"
+                  className="px-3 py-1.5 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-border-strong)] text-[var(--sb-text-secondary)] hover:text-[var(--sb-text)] cursor-pointer"
                 >
                   Restore Default Bindings
                 </button>
@@ -399,7 +492,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
 
           {menu === 'codex' && (
             <>
-              <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-2.5">
+              <div className="flex flex-wrap gap-2 border-b border-[var(--sb-border)] pb-2.5">
                 {(
                   [
                     ['enemies', `${t('codexThreats')} (${profileSnapshot.codex.enemies.length}/${CODEX_ENEMIES.length})`],
@@ -419,8 +512,8 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                     }}
                     className={`px-3 py-1 rounded text-xs font-mono border cursor-pointer ${
                       codexTab === tab
-                        ? 'border-cyan-400 bg-cyan-400/20 text-cyan-200'
-                        : 'border-slate-700 bg-slate-900 text-slate-400'
+                        ? 'border-[var(--sb-accent)] bg-[var(--sb-accent-soft)] text-[var(--sb-accent)]'
+                        : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)] text-[var(--sb-text-muted)]'
                     }`}
                   >
                     {label}
@@ -438,14 +531,14 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                       <div
                         key={arch}
                         className={`p-3 rounded-lg border flex items-start gap-3 ${
-                          seen ? 'border-slate-700 bg-slate-900/70' : 'border-slate-800/70 bg-slate-950/60 opacity-75'
+                          seen ? 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)]' : 'border-[var(--sb-border)] bg-[var(--sb-bg)] opacity-75'
                         }`}
                       >
-                        <div className="w-11 h-11 rounded border border-slate-800 bg-[#07090E] shrink-0 flex items-center justify-center overflow-hidden">
+                        <div className="w-11 h-11 rounded border border-[var(--sb-border)] bg-[var(--sb-bg)] shrink-0 flex items-center justify-center overflow-hidden">
                           {src ? (
                             <img src={src} alt={bp.label} className="w-9 h-9 object-contain" />
                           ) : (
-                            <span className="font-mono text-[9px] text-slate-500">SDF</span>
+                            <span className="font-mono text-[9px] text-[var(--sb-text-muted)]">SDF</span>
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
@@ -453,11 +546,11 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                             <span className="font-bold text-sm" style={{ color }}>
                               {bp.label}
                             </span>
-                            <span className="font-mono text-[10px] text-slate-400 tabular-nums">
+                            <span className="font-mono text-[10px] text-[var(--sb-text-muted)] tabular-nums">
                               {seen ? 'ENCOUNTERED' : 'UNDISCOVERED'} · HP {bp.maxHp} · ARMOR {bp.armor} · CORE DMG {bp.coreDamage}
                             </span>
                           </div>
-                          <p className="text-slate-300">{role}</p>
+                          <p className="text-[var(--sb-text-secondary)]">{role}</p>
                         </div>
                       </div>
                     );
@@ -474,14 +567,14 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                       <div
                         key={atk.id}
                         className={`p-3 rounded-lg border flex items-start gap-2.5 ${
-                          seen ? 'border-slate-700 bg-slate-900/70' : 'border-slate-800 bg-slate-950/60 opacity-75'
+                          seen ? 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)]' : 'border-[var(--sb-border)] bg-[var(--sb-bg)] opacity-75'
                         }`}
                       >
-                        <div className="w-10 h-10 rounded border border-slate-800 bg-[#07090E] shrink-0 flex items-center justify-center overflow-hidden">
+                        <div className="w-10 h-10 rounded border border-[var(--sb-border)] bg-[var(--sb-bg)] shrink-0 flex items-center justify-center overflow-hidden">
                           {src ? (
                             <img src={src} alt={atk.name} className="w-full h-full object-cover" />
                           ) : (
-                            <span className="font-mono text-[9px] text-slate-500">SDF</span>
+                            <span className="font-mono text-[9px] text-[var(--sb-text-muted)]">SDF</span>
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
@@ -489,13 +582,13 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                             <span className="font-bold" style={{ color: atk.colorHex }}>
                               {atk.name}
                             </span>
-                            <span className="font-mono text-[10px] text-slate-400">
+                            <span className="font-mono text-[10px] text-[var(--sb-text-muted)]">
                               {seen ? 'USED' : 'UNSEEN'}
                             </span>
                           </div>
-                          <p className="text-slate-300 mb-1.5">{atk.description}</p>
+                          <p className="text-[var(--sb-text-secondary)] mb-1.5">{atk.description}</p>
                           <div className="text-[11px] text-emerald-300">+ {atk.strength}</div>
-                          <div className="text-[11px] text-amber-300">- {atk.weakness}</div>
+                          <div className="text-[11px] text-[var(--sb-accent)]">- {atk.weakness}</div>
                         </div>
                       </div>
                     );
@@ -512,14 +605,14 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                       <div
                         key={rec.id}
                         className={`p-3 rounded-lg border flex items-start gap-3 ${
-                          seen ? 'border-purple-400/45 bg-purple-500/10' : 'border-slate-800 bg-slate-900/60'
+                          seen ? 'border-purple-400/45 bg-purple-500/10' : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)]/75'
                         }`}
                       >
-                        <div className="w-11 h-11 rounded border border-slate-800 bg-[#07090E] shrink-0 flex items-center justify-center overflow-hidden">
+                        <div className="w-11 h-11 rounded border border-[var(--sb-border)] bg-[var(--sb-bg)] shrink-0 flex items-center justify-center overflow-hidden">
                           {src ? (
                             <img src={src} alt={rec.name} className="w-full h-full object-cover" />
                           ) : (
-                            <span className="font-mono text-[9px] text-slate-500">EVO</span>
+                            <span className="font-mono text-[9px] text-[var(--sb-text-muted)]">EVO</span>
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
@@ -527,12 +620,12 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                             <span className="font-bold text-sm" style={{ color: rec.colorHex }}>
                               {seen ? rec.name : '??? (Undiscovered Evolution)'}
                             </span>
-                            <span className="font-mono text-[10px] text-slate-400">
+                            <span className="font-mono text-[10px] text-[var(--sb-text-muted)]">
                               {rec.inputIds.join(' + ')}
                             </span>
                           </div>
-                          <p className="text-slate-300 mb-1">{rec.description}</p>
-                          <div className="text-[11px] text-amber-300">Trade-off: {rec.tradeOff}</div>
+                          <p className="text-[var(--sb-text-secondary)] mb-1">{rec.description}</p>
+                          <div className="text-[11px] text-[var(--sb-accent)]">Trade-off: {rec.tradeOff}</div>
                         </div>
                       </div>
                     );
@@ -548,13 +641,13 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                     return (
                       <div
                         key={op.id}
-                        className="p-3 rounded-lg border border-slate-800 bg-slate-900/70 flex items-start gap-3"
+                        className="p-3 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] flex items-start gap-3"
                       >
-                        <div className="w-12 h-12 rounded border border-slate-800 bg-[#07090E] shrink-0 flex items-center justify-center overflow-hidden">
+                        <div className="w-12 h-12 rounded border border-[var(--sb-border)] bg-[var(--sb-bg)] shrink-0 flex items-center justify-center overflow-hidden">
                           {src ? (
                             <img src={src} alt={op.name} className="w-full h-full object-cover" />
                           ) : (
-                            <span className="font-mono text-[9px] text-slate-500">OP</span>
+                            <span className="font-mono text-[9px] text-[var(--sb-text-muted)]">OP</span>
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
@@ -562,11 +655,11 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                             <span className="font-bold text-sm" style={{ color: op.accentHex }}>
                               {op.name} — {op.title}
                             </span>
-                            <span className="font-mono text-[10px] text-slate-400">
+                            <span className="font-mono text-[10px] text-[var(--sb-text-muted)]">
                               {seen ? 'DEPLOYED' : 'READY'}
                             </span>
                           </div>
-                          <p className="text-slate-300 mb-1">{op.identity}</p>
+                          <p className="text-[var(--sb-text-secondary)] mb-1">{op.identity}</p>
                           <div className="text-[11px] text-emerald-300">+ {op.advantage}</div>
                           <div className="text-[11px] text-rose-300">- {op.disadvantage}</div>
                         </div>
@@ -581,7 +674,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
           {menu === 'cloud' && (
             <>
               <div>
-                <div className="font-mono text-[11px] uppercase tracking-wider text-slate-400 mb-2">
+                <div className="font-mono text-[11px] uppercase tracking-wider text-[var(--sb-text-muted)] mb-2">
                   Achievements ({profileSnapshot.unlockedAchievements.length} / {ACHIEVEMENTS.length})
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -592,32 +685,32 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                         key={ach.id}
                         className={`p-2.5 rounded-lg border ${
                           unlocked
-                            ? 'border-amber-400/45 bg-amber-500/10'
-                            : 'border-slate-800 bg-slate-900/50 opacity-70'
+                            ? 'border-[var(--sb-accent)]/45 bg-[var(--sb-accent-soft)]'
+                            : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)]/70 opacity-70'
                         }`}
                       >
                         <div className="flex items-center justify-between mb-0.5">
-                          <span className="font-semibold text-slate-100">{ach.title}</span>
+                          <span className="font-semibold text-[var(--sb-text)]">{ach.title}</span>
                           <span
                             className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
                               unlocked
-                                ? 'bg-amber-400/20 text-amber-300'
-                                : 'bg-slate-800 text-slate-500'
+                                ? 'bg-[var(--sb-accent)]/20 text-[var(--sb-accent)]'
+                                : 'bg-[var(--sb-elevated)] text-[var(--sb-text-muted)]'
                             }`}
                           >
                             {ach.tier.toUpperCase()}
                           </span>
                         </div>
-                        <p className="text-[11px] text-slate-400">{ach.description}</p>
+                        <p className="text-[11px] text-[var(--sb-text-muted)]">{ach.description}</p>
                       </div>
                     );
                   })}
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-slate-800 space-y-2.5">
+              <div className="pt-3 border-t border-[var(--sb-border)] space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-[11px] uppercase tracking-wider text-cyan-300">
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--sb-accent)]">
                     FNV-1a Checksummed Cloud Save (Schema v2 + v1 Migration)
                   </span>
                   <div className="flex gap-2">
@@ -629,7 +722,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                         void navigator.clipboard?.writeText(exportJson);
                         setCloudMessage({ ok: true, text: 'Copied checksummed JSON to clipboard.' });
                       }}
-                      className="px-2.5 py-1 rounded border border-cyan-400/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-200 cursor-pointer"
+                      className="px-2.5 py-1 rounded border border-[var(--sb-accent)]/45 bg-[var(--sb-accent-soft)] hover:bg-[var(--sb-accent)]/25 text-[var(--sb-accent)] cursor-pointer"
                     >
                       Copy JSON
                     </button>
@@ -646,7 +739,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                         a.click();
                         URL.revokeObjectURL(url);
                       }}
-                      className="px-2.5 py-1 rounded border border-slate-700 bg-slate-800 hover:border-slate-500 text-slate-200 cursor-pointer"
+                      className="px-2.5 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-border-strong)] text-[var(--sb-text)] cursor-pointer"
                     >
                       Download .json
                     </button>
@@ -658,11 +751,11 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                   value={exportJson}
                   rows={4}
                   data-testid="cloud-export-textarea"
-                  className="w-full rounded border border-slate-800 bg-[#07090E] p-2 font-mono text-[10px] text-slate-300 sb-scroll"
+                  className="w-full rounded border border-[var(--sb-border)] bg-[var(--sb-bg)] p-2 font-mono text-[10px] text-[var(--sb-text-secondary)] sb-scroll"
                 />
 
                 <div className="space-y-1.5">
-                  <div className="font-mono text-[11px] text-slate-400">
+                  <div className="font-mono text-[11px] text-[var(--sb-text-muted)]">
                     Import Cloud Save JSON (v2 or legacy v1, verified via FNV-1a checksum):
                   </div>
                   <textarea
@@ -671,7 +764,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                     placeholder="Paste exported JSON envelope here..."
                     rows={3}
                     data-testid="cloud-import-textarea"
-                    className="w-full rounded border border-slate-700 bg-[#07090E] p-2 font-mono text-[10px] text-slate-200 sb-scroll"
+                    className="w-full rounded border border-[var(--sb-border)] bg-[var(--sb-bg)] p-2 font-mono text-[10px] text-[var(--sb-text)] sb-scroll"
                   />
                   <div className="flex items-center justify-between gap-2">
                     <button
@@ -693,7 +786,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                           setCloudMessage({ ok: false, text: res.error });
                         }
                       }}
-                      className="px-3.5 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold cursor-pointer"
+                      className="px-3.5 py-1.5 rounded bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] text-[var(--sb-accent-contrast)] font-bold cursor-pointer"
                     >
                       Verify &amp; Import Save
                     </button>
@@ -714,17 +807,27 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
           )}
 
           {menu === 'credits' && (
-            <div className="space-y-3 leading-relaxed text-slate-300">
-              <div className="p-3.5 rounded-lg border border-slate-800 bg-slate-900/60">
-                <div className="text-cyan-300 font-mono font-bold mb-1">SIGNAL BREACHER</div>
+            <div className="space-y-3 leading-relaxed text-[var(--sb-text-secondary)]">
+              <div className="p-3.5 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)]">
+                <div className="text-[var(--sb-accent)] font-mono font-bold mb-1">SIGNAL BREACHER</div>
                 <p>
                   Arcade roguelite built on a pure TypeScript simulation, modular delivery/payload/modifier
-                  combat, irreversible attack fusion, 240-slot zero-GC shard vacuum, procedural Web Audio
-                  synth, and a 3-draw-call WebGL2 instanced SDF renderer.
+                  combat, irreversible attack fusion, 240-slot zero-GC shard vacuum, Music Flow OST + SFX
+                  soundbank with Web Audio fallback, and a 3-draw-call WebGL2 instanced SDF + 37-sprite renderer.
                 </p>
               </div>
-              <div className="p-3.5 rounded-lg border border-slate-800 bg-slate-900/60 font-mono text-[11px] space-y-1 text-slate-400">
-                <div>Logical Arena: 1280 x 720 (16:9 Aspect Locked)</div>
+              <OstJukeboxWidget
+                activeTrack={activeOstTrack}
+                isManualSelection={isManualOst}
+                isPaused={ostPaused}
+                onSelectTrack={onSelectOstTrack}
+                onTogglePlayPause={onToggleOstPlayPause}
+                onStepTrack={onStepOstTrack}
+                onResumeAutoMood={onResumeAutoMood}
+              />
+              <div className="p-3.5 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] font-mono text-[11px] space-y-1 text-[var(--sb-text-muted)]">
+                <div>Soundtrack &amp; SFX: Original 10-Track Score &amp; Weapon FX created with Google Music Flow</div>
+                <div>Logical Arena: 1280 x 720 (16:9 Aspect Locked) · 4 CV-Calibrated UI/GLSL Themes</div>
                 <div>Loadout Rules: 4 Active / 2 Passive Slots · Curated + Generic Hybrid Fusions</div>
                 <div>Cloud Envelope: Schema v2 (with v1 Refund Migration) · AppID 2910410</div>
               </div>

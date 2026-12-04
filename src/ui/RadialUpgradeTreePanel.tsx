@@ -77,23 +77,23 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
 
   return (
     <div
-      className="absolute inset-0 z-20 flex flex-col bg-[#0B0E14]/96 text-slate-100 select-none"
+      className="absolute inset-0 z-20 flex flex-col bg-[var(--sb-bg)] text-[var(--sb-text)] select-none"
       data-testid="upgrade-tree-panel"
     >
       {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-800 bg-[#07090E]">
-        <div className="flex items-center gap-3">
-          <span className="text-sm font-bold tracking-wide text-cyan-300 font-mono">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 border-b border-[var(--sb-border)] bg-[var(--sb-surface)]">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs sm:text-sm font-bold tracking-wide text-[var(--sb-accent)] font-mono">
             RESEARCH LATTICE
           </span>
           <span
-            className="px-2.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-amber-300 font-mono text-xs font-bold tabular-nums"
+            className="px-2 py-0.5 rounded bg-[var(--sb-secondary-soft)] border border-[var(--sb-border-accent)] text-[var(--sb-accent)] font-mono text-xs font-bold tabular-nums"
             data-testid="tree-wallet-shards"
           >
             {hud.walletShards} SHARDS
           </span>
-          <span className="text-xs font-mono text-slate-400 tabular-nums">
-            {hud.unlockedNodes}/20 UNLOCKED
+          <span className="text-xs font-mono text-[var(--sb-text-muted)] tabular-nums">
+            {hud.unlockedNodes}/20
           </span>
         </div>
 
@@ -111,8 +111,8 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
                 }}
                 className={`px-2 py-1 rounded text-[11px] font-medium border transition cursor-pointer ${
                   active
-                    ? 'border-cyan-400 bg-cyan-400/20 text-cyan-200'
-                    : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
+                    ? 'border-[var(--sb-accent)] bg-[var(--sb-secondary-soft)] text-[var(--sb-accent)]'
+                    : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)] text-[var(--sb-text-muted)] hover:text-[var(--sb-text)]'
                 }`}
               >
                 {b}
@@ -128,13 +128,13 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
               e.currentTarget.blur();
               setViewMode((v) => (v === 'radial' ? 'grid' : 'radial'));
             }}
-            className="ml-1 px-2.5 py-1 rounded border border-slate-600 bg-slate-800 hover:border-cyan-400/50 text-xs font-mono text-slate-200 cursor-pointer"
+            className="ml-1 px-2.5 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-elevated)] hover:border-[var(--sb-accent)] text-xs font-mono text-[var(--sb-text)] cursor-pointer"
           >
             {viewMode === 'radial' ? 'Grid View' : 'Radial View'}
           </button>
 
           {viewMode === 'radial' && (
-            <div className="flex items-center gap-1 ml-1 px-2 py-0.5 rounded border border-slate-700 bg-slate-900 text-[11px] font-mono">
+            <div className="flex items-center gap-1 ml-1 px-2 py-0.5 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] text-[11px] font-mono">
               <button
                 type="button"
                 tabIndex={-1}
@@ -142,7 +142,7 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
                   e.currentTarget.blur();
                   setZoomPct((z) => Math.max(85, z - 15));
                 }}
-                className="px-1 text-slate-300 hover:text-cyan-300 cursor-pointer"
+                className="px-1 text-[var(--sb-text-secondary)] hover:text-[var(--sb-accent)] cursor-pointer"
               >
                 -
               </button>
@@ -154,7 +154,7 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
                   e.currentTarget.blur();
                   setZoomPct((z) => Math.min(145, z + 15));
                 }}
-                className="px-1 text-slate-300 hover:text-cyan-300 cursor-pointer"
+                className="px-1 text-[var(--sb-text-secondary)] hover:text-[var(--sb-accent)] cursor-pointer"
               >
                 +
               </button>
@@ -169,7 +169,7 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
               e.currentTarget.blur();
               onLaunchNextRun();
             }}
-            className="ml-2 px-3.5 py-1 rounded bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs cursor-pointer"
+            className="ml-2 px-3.5 py-1 rounded bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] text-[var(--sb-accent-contrast)] font-bold text-xs cursor-pointer"
           >
             Enter Run #{hud.runNumber + 1}
           </button>
@@ -180,7 +180,7 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
               e.currentTarget.blur();
               onReturnToTitle();
             }}
-            className="px-2.5 py-1 rounded border border-slate-700 bg-slate-900 hover:border-slate-500 text-slate-300 text-xs cursor-pointer"
+            className="px-2.5 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-text-muted)] text-[var(--sb-text-secondary)] text-xs cursor-pointer"
           >
             Operators
           </button>
@@ -188,16 +188,16 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
       </div>
 
       {/* Main Split Body */}
-      <div className="flex-1 min-h-0 flex">
-        <div className="flex-1 min-w-0 relative overflow-auto sb-scroll bg-[#07090E]/70 flex items-center justify-center">
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row">
+        <div className="flex-1 min-w-0 min-h-[180px] relative overflow-auto sb-scroll bg-[var(--sb-bg)] flex items-center justify-center p-2">
           {viewMode === 'radial' ? (
             <div
-              className="transition-transform duration-150 origin-center"
+              className="w-full max-w-[680px] transition-transform duration-150 origin-center"
               style={{ transform: `scale(${zoomPct / 100})` }}
             >
               <svg
                 viewBox="0 0 800 552"
-                className="w-[700px] max-w-none h-auto"
+                className="w-full h-auto"
                 data-testid="radial-tree-svg"
               >
                 {([1, 2, 3] as const).map((ring) => (
@@ -230,15 +230,15 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
                   cx={CENTER_X}
                   cy={CENTER_Y}
                   r="26"
-                  fill="#0B0E14"
-                  stroke="#22D3EE"
+                  fill="#151619"
+                  stroke="#F59E0B"
                   strokeWidth="2"
                 />
                 <text
                   x={CENTER_X}
                   y={CENTER_Y + 3}
                   textAnchor="middle"
-                  fill="#E0F2FE"
+                  fill="#F4F4F5"
                   fontSize="9"
                   fontFamily="monospace"
                   fontWeight="700"
@@ -262,7 +262,7 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
                       y1={parentPos.y}
                       x2={pos.x}
                       y2={pos.y}
-                      stroke={unlocked ? branchColor : '#334155'}
+                      stroke={unlocked ? branchColor : '#3F3F46'}
                       strokeOpacity={dim ? 0.12 : unlocked ? 0.6 : 0.3}
                       strokeWidth={unlocked ? 1.8 : 1}
                     />
@@ -293,29 +293,29 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
                       }}
                     >
                       {isSelected && (
-                        <circle r={r + 5} fill="none" stroke="#E0F2FE" strokeWidth="1.8" />
+                        <circle r={r + 5} fill="none" stroke="#F4F4F5" strokeWidth="1.8" />
                       )}
                       {node.isPrestigeCapstone ? (
                         <polygon
                           points={`0,${-r} ${r},0 0,${r} ${-r},0`}
-                          fill={lvl > 0 ? color : unlocked ? '#0F172A' : '#090D16'}
+                          fill={lvl > 0 ? color : unlocked ? '#18181B' : '#111214'}
                           fillOpacity={lvl > 0 ? 0.38 : 1}
-                          stroke={canBuy ? '#FEF08A' : unlocked ? color : '#475569'}
+                          stroke={canBuy ? '#FDE68A' : unlocked ? color : '#52525B'}
                           strokeWidth={canBuy ? 2.4 : 1.6}
                         />
                       ) : (
                         <circle
                           r={r}
-                          fill={lvl > 0 ? color : unlocked ? '#0F172A' : '#090D16'}
+                          fill={lvl > 0 ? color : unlocked ? '#18181B' : '#111214'}
                           fillOpacity={lvl > 0 ? 0.35 : 1}
-                          stroke={canBuy ? '#FEF08A' : unlocked ? color : '#475569'}
+                          stroke={canBuy ? '#FDE68A' : unlocked ? color : '#52525B'}
                           strokeWidth={canBuy ? 2.4 : 1.5}
                         />
                       )}
                       <text
                         y="3.5"
                         textAnchor="middle"
-                        fill={lvl > 0 ? '#F8FAFC' : unlocked ? color : '#64748B'}
+                        fill={lvl > 0 ? '#FAFAFA' : unlocked ? color : '#71717A'}
                         fontSize="10"
                         fontFamily="monospace"
                         fontWeight="700"
@@ -348,28 +348,28 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
                     }}
                     className={`text-left p-2.5 rounded-lg border transition cursor-pointer ${
                       selectedId === node.upgradeId
-                        ? 'border-cyan-300 bg-slate-800/90'
-                        : 'border-slate-800 bg-slate-900/70 hover:border-slate-600'
+                        ? 'border-[var(--sb-accent)] bg-[var(--sb-elevated)]'
+                        : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-text-muted)]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1 mb-1">
                       <span className="text-[10px] font-mono uppercase" style={{ color }}>
                         {node.branch} · R{node.ring}
                       </span>
-                      <span className="text-[10px] font-mono text-slate-300 tabular-nums">
+                      <span className="text-[10px] font-mono text-[var(--sb-text-secondary)] tabular-nums">
                         {lvl}/{node.maxLevel}
                       </span>
                     </div>
-                    <div className="text-xs font-semibold text-slate-100 truncate">
+                    <div className="text-xs font-semibold text-[var(--sb-text)] truncate">
                       {node.displayName}
                     </div>
                     <div className="text-[11px] font-mono mt-1 tabular-nums">
                       {maxed ? (
                         <span className="text-emerald-400">UNLOCKED</span>
                       ) : !unlocked ? (
-                        <span className="text-slate-500">LOCKED</span>
+                        <span className="text-[var(--sb-text-muted)]">LOCKED</span>
                       ) : (
-                        <span className={canBuy ? 'text-amber-300' : 'text-slate-400'}>
+                        <span className={canBuy ? 'text-[var(--sb-accent)]' : 'text-[var(--sb-text-muted)]'}>
                           Cost: {cost}
                         </span>
                       )}
@@ -381,25 +381,25 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
           )}
         </div>
 
-        {/* Right: Inspector */}
-        <div className="w-72 shrink-0 border-l border-slate-800 bg-[#0B0E14] p-3.5 flex flex-col justify-between overflow-y-auto sb-scroll">
+        {/* Bottom/Right: Inspector */}
+        <div className="w-full max-h-[45%] md:max-h-none md:w-72 shrink-0 border-t md:border-t-0 md:border-l border-[var(--sb-border)] bg-[var(--sb-surface)] p-3 sm:p-3.5 flex flex-col justify-between overflow-y-auto sb-scroll">
           <div>
             <div className="flex items-center justify-between text-[11px] font-mono mb-1">
               <span style={{ color: BRANCH_COLORS[selectedNode.branch] }}>
                 {selectedNode.branch.toUpperCase()}
               </span>
-              <span className="text-slate-400">RING {selectedNode.ring}</span>
+              <span className="text-[var(--sb-text-muted)]">RING {selectedNode.ring}</span>
             </div>
 
-            <h3 className="text-base font-bold text-slate-100 mb-1" data-testid="inspector-title">
+            <h3 className="text-base font-bold text-[var(--sb-text)] mb-1" data-testid="inspector-title">
               {selectedNode.displayName}
             </h3>
 
-            <div className="text-xs font-mono text-slate-300 mb-2.5 tabular-nums">
+            <div className="text-xs font-mono text-[var(--sb-text-secondary)] mb-2.5 tabular-nums">
               Rank {selectedLevel} / {selectedNode.maxLevel}
             </div>
 
-            <p className="text-xs text-slate-300 leading-relaxed mb-3 rounded border border-slate-800 bg-slate-900/60 p-2.5">
+            <p className="text-xs text-[var(--sb-text-secondary)] leading-relaxed mb-3 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] p-2.5">
               {selectedNode.effectSummary}
             </p>
 
@@ -423,8 +423,8 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
                 selectedMaxed
                   ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 cursor-default'
                   : selectedCanBuy
-                  ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
-                  : 'bg-slate-800 border border-slate-700 text-slate-500 cursor-not-allowed'
+                  ? 'bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] text-[var(--sb-accent-contrast)]'
+                  : 'bg-[var(--sb-elevated)] border border-[var(--sb-border)] text-[var(--sb-text-muted)] cursor-not-allowed'
               }`}
             >
               {selectedMaxed
@@ -435,24 +435,24 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
             </button>
           </div>
 
-          <div className="mt-4 pt-3 border-t border-slate-800">
-            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 mb-2">
+          <div className="mt-4 pt-3 border-t border-[var(--sb-border)]">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--sb-text-muted)] mb-2">
               Active Research Profile
             </div>
             <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px] font-mono tabular-nums">
-              <span className="text-slate-400">Attacks Pool:</span>
-              <span className="text-right text-cyan-300">{rp.unlockedAttackIds.size}/8</span>
-              <span className="text-slate-400">Modifiers Pool:</span>
-              <span className="text-right text-cyan-300">{rp.unlockedModifierIds.size}/6</span>
-              <span className="text-slate-400">Recipes Pool:</span>
+              <span className="text-[var(--sb-text-muted)]">Attacks Pool:</span>
+              <span className="text-right text-[var(--sb-accent)]">{rp.unlockedAttackIds.size}/8</span>
+              <span className="text-[var(--sb-text-muted)]">Modifiers Pool:</span>
+              <span className="text-right text-[var(--sb-accent)]">{rp.unlockedModifierIds.size}/6</span>
+              <span className="text-[var(--sb-text-muted)]">Recipes Pool:</span>
               <span className="text-right text-amber-300">{rp.unlockedRecipeIds.size}/5</span>
-              <span className="text-slate-400">Operators:</span>
+              <span className="text-[var(--sb-text-muted)]">Operators:</span>
               <span className="text-right text-purple-300">{rp.unlockedOperatorIds.size}/4</span>
-              <span className="text-slate-400">Core Bonus:</span>
+              <span className="text-[var(--sb-text-muted)]">Core Bonus:</span>
               <span className="text-right text-emerald-300">+{rp.coreIntegrityBonus} HP</span>
-              <span className="text-slate-400">Bonus Rerolls:</span>
-              <span className="text-right text-slate-200">+{rp.bonusRerolls}</span>
-              <span className="text-slate-400">Overdrive:</span>
+              <span className="text-[var(--sb-text-muted)]">Bonus Rerolls:</span>
+              <span className="text-right text-[var(--sb-text-secondary)]">+{rp.bonusRerolls}</span>
+              <span className="text-[var(--sb-text-muted)]">Overdrive:</span>
               <span className="text-right text-rose-300">
                 {rp.overdriveUnlocked ? 'READY' : 'LOCKED'}
               </span>

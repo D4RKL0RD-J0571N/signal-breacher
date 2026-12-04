@@ -14,14 +14,16 @@ Domain (`src/domain/`)       --> Zero DOM/React pure rules, recipes, DAG lattice
 Effects (`src/effects/`)     --> 0-GC EffectsManager (256 particles, 64 shockwaves, 96 arcs, trauma, hitstop)
 Engine (`src/engine/`)       --> Fixed-step simulation, LCG PRNG, 0-GC pools, Escort/Swarm AI, SoA views
 Shaders (`src/shaders/`)     --> GLSL ES 3.00 shaders & 4 tunable presets (Obsidian, Neon, CRT, Void)
+Themes (`src/themes/`)       --> CV-calibrated 4-theme registry (--sb-* tokens, GL uniforms, 2D palette)
 Decorations (`src/decorations/`) --> Orbital station props with SPR/SDF fallback & layer ordering
 Assets (`src/assets/`)       --> 37-slot asset registry, manifest codec, SpriteAtlasLoader
+Input (`src/input/`)        --> TouchControlController (drag-to-aim + 0.28s Hold-to-Overclock)
 Renderer (`src/renderer/`)   --> GLSL ES 3.00 WebGL2 instanced SDFs (512 FX slots) + Canvas 2D overlay
-Audio (`src/audio/`)         --> Procedural Web Audio SFX (35ms gate) + 3-style reactive MusicEngine
+Audio (`src/audio/`)         --> Music Flow 10-track OST streamer, AudioAssetBank SFX/stingers & synth fallback
 I18n (`src/i18n/`)           --> Type-safe EN/ES/FR/DE UI & Story Beat localization
-Persistence (`src/persistence/`) --> Settings, shader/music prefs, v1->v2 migration, FNV-1a Cloud Save v2
+Persistence (`src/persistence/`) --> Settings, shader/music prefs, touch mode, v1->v2 migration, Cloud Save v2
 Editor (`src/editor/`)       --> 4-tab In-Game Studio (Assets, Decor, Shaders, Sandbox) + ModPack v2
-UI (`src/ui/`)               --> Throttled (~16 Hz) React 19 HUD, modals & live decoration placement
+UI (`src/ui/`)               --> Throttled (~16 Hz) React 19 HUD, TouchHudControls & mobile-adaptive modals
 ```
 
 ---
@@ -58,7 +60,7 @@ UI (`src/ui/`)               --> Throttled (~16 Hz) React 19 HUD, modals & live 
 
 2. **Procedural Vector SDF Mode (`artMode: 'procedural_sdf'`)**
    - Renders `<= 3` GPU draw calls using custom `GLSL ES 3.00` instanced Signed Distance Field shaders with premultiplied alpha blending:
-     - Pass 1: Fullscreen obsidian `40px` vector grid (`#0B0E14` / `#07090E` High-Contrast) + radial Breach Core glow.
+     - Pass 1: Theme-driven fullscreen vector grid (`Command Carbon #0E0F11 / #151619` by default) + radial Breach Core glow.
      - Pass 2: Instanced SDF shapes (Squares, Hexagons, Triangles, Diamonds, Breach Core, Boss Sovereign, Projectiles/Mines) with crisp inner cores, rims, and shock/damage tinting.
      - Pass 3: Instanced FX primitives (expanding shockwaves, chain-lightning segments, cursor reticle).
    - Automatic full **Canvas 2D Fallback** engages seamlessly when WebGL2 context creation is unavailable.
@@ -69,14 +71,13 @@ UI (`src/ui/`)               --> Throttled (~16 Hz) React 19 HUD, modals & live 
 
 - **`assetPackRegistry.ts`**: Declares `37` strongly typed `AssetSlotId` definitions with relative `./assets/nanobanana/...` paths (normalizing legacy `/assets/` manifests) grouped across `Core & Arena` (7), `Threats & Boss` (8), `Operators` (5), `Arsenal & Evolutions` (13), and `Decorations` (4).
 - **`InGameEditorOverlay` (`src/editor/`)**: 4-tab studio combining **Assets**, **Decorations** (live click-to-place stage targeting + scale/rotation/layer controls), **Shaders & FX** (4 GLSL presets + live uniform sliders), and **Audio & Sandbox** (soundtrack style switcher, mood tester, and VFX/squad test triggers), backed by `modPackCodec.ts` (`version: 2` Mod Pack JSON export/import with `v1` manifest compatibility).
-- **`MusicEngine` (`src/audio/musicEngine.ts`)**: Zero-dependency Web Audio procedural soundtrack generator offering **Cyber Synthwave**, **Retro Arcade**, and **Deep Ambient** styles that adapt live across `title`, `combat`, `boss`, `critical`, and `summary` moods with pause attenuation.
+- **`MusicEngine` (`src/audio/musicEngine.ts`) & `AudioAssetBank` (`src/audio/audioAssetBank.ts`)**: Streams the **10-track Music Flow Original Soundtrack** (`public/assets/audio/ost/*.mp3`) dynamically by mood (`title`, `combat`, `boss`, `critical`, `summary` by outcome, and `credits`) or via the manual **10-Track OST Jukebox** in Credits & Studio, alongside 20 decoded low-latency weapon/event buffers (`stingers/*.mp3`, `sfx/*.mp3`) with seamless procedural Web Audio synthesis fallback (`Cyber Synthwave`, `Retro Arcade`, `Deep Ambient`).
 
 ---
 
 ## 5. Audio, HUD Throttling & Save Integrity
 
-- **Throttled React Snapshots**: The simulation loop runs inside `requestAnimationFrame`, whereas React HUD snapshots update at `~16 Hz` (`60ms` interval) or on state phase transitions — avoiding React reconciliation bottlenecks during 144 FPS combat.
-- **Procedural Audio (`src/audio/synthAudio.ts`)**: Generates oscillator + envelope cues directly via `AudioContext`, enforcing `35ms` chromatic scale escalation on shard pickups and `45ms` gating on scanner pulse ticks.
+- **Audio Chromatic Gate & Throttled Snapshots**: The simulation runs in `requestAnimationFrame` while React HUD snapshots throttle to `~16 Hz` (`60ms`). Audio cues enforce `35ms` chromatic pickup escalation and `45ms` scanner tick gating cleanly across sampled (`AudioAssetBank`) and procedural Web Audio outputs.
 - **Persistence & Cloud Save v2 (`src/persistence/`)**:
   - `settingsStore.ts` enforces strict `16:9` aspect containment (`fitAspect16By9`) and migrates legacy `signal_breacher_profile_v1` saves non-destructively into `v2` by computing exact `round(baseCost * 1.45^L)` refunds into `walletShards`.
   - `cloudSaveBridge.ts` wraps exported profiles in an **FNV-1a checksummed** JSON envelope, validates tampered imports, migrates `v1` envelopes automatically, and evaluates 8 roguelite Achievements.
@@ -89,3 +90,12 @@ As part of the roguelite redesign (`REDESIGN_AUDIT.md`, now consolidated here), 
 - Core Integrity defense across 6 escalating stages + Nullifier Sovereign boss.
 - A **20-node Radial Research Lattice** (`Arsenal`, `Fusion`, `Operators`, `Firewall Research`) focused on unlocking mechanics, operators, and bounded baseline calibration.
 - Full 100% shard refund migration for all existing `v1` profiles and cloud exports.
+
+---
+
+## 7. Android Capacitor Runtime & Touch Controls (`android/`, `src/input/`)
+
+- **Touch Input State Machine (`src/input/touchControlController.ts`)**: Distinguishes primary touch aiming drags from press-and-hold Overclock charging so initial touch down moves the scanner without unintended Overclock discharge, while sustaining contact (`0.28s` charge threshold) engages `setOverclockHoldActive(true)` for continuous Overclock surging and `+28%` shard magnet focus.
+- **2-Thumb Reactor Pad (`src/ui/TouchHudControls.tsx`)**: Renders a bottom-right radial SVG hold pad with independent pointer capture so one thumb steers while the other holds Overclock (toggleable in Settings via `Auto` / `Always Show` / `Off`).
+- **Compact Mobile HUD & Responsive Modals**: Hides desktop chrome buttons (`Studio` / `Art`) on compact mobile viewports (`< 920px` or touch mode) and omits desktop keycap prompts (`[Esc]`, `[Space]`, `[1]–[3]`) while stacking multi-column drawers cleanly.
+- **Capacitor Android Wrapper (`capacitor.config.ts`, `android/`)**: Configures `sensorLandscape` lock + `VIBRATE` permission in `AndroidManifest.xml`, Signal Carbon (`#0E0F11`) adaptive icons/splash assets from `title_emblem.png`, edge-to-edge sticky immersive bars via `WindowInsetsControllerCompat` in `MainActivity.java`, and `@capacitor/app` hardware back-button routing.

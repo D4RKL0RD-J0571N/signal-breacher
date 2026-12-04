@@ -57,6 +57,7 @@ export const ES_LOCALE: TranslationDictionary = {
 
   menuClose: 'CERRAR',
   settingsLanguage: 'Idioma',
+  settingsTheme: 'Tema Visual',
   settingsMasterVolume: 'Volumen Maestro',
   settingsSfxVolume: 'Volumen SFX',
   settingsMusicVolume: 'Volumen Música',
@@ -71,6 +72,10 @@ export const ES_LOCALE: TranslationDictionary = {
   settingsAutoPause: 'Pausar al Perder Foco',
   settingsSkipStory: 'Saltar Transmisiones de Historia',
   settingsShowDecorations: 'Decoraciones Orbitales',
+  settingsTouchControls: 'Controles Táctiles (Botón Overclock)',
+  touchAuto: 'Auto (Detectar Táctil)',
+  touchAlways: 'Mostrar Siempre',
+  touchOff: 'Desactivado',
   settingsResetSave: 'Borrar Progreso',
   settingsConfirmWipe: 'Confirmar Borrado Total',
   settingsCancel: 'Cancelar',
@@ -92,6 +97,7 @@ export const ES_LOCALE: TranslationDictionary = {
   studioClickStageHint: 'Haz clic en cualquier punto de la arena para colocar:',
   studioDonePlacing: 'Terminar',
 
+  musicFlowOst: 'Banda Sonora Flow (10 Pistas)',
   musicCyberSynthwave: 'Cyber Synthwave',
   musicRetroArcade: 'Arcade Retro',
   musicDeepAmbient: 'Ambiente Espacial',

@@ -57,6 +57,7 @@ export const FR_LOCALE: TranslationDictionary = {
 
   menuClose: 'FERMER',
   settingsLanguage: 'Langue',
+  settingsTheme: 'Thème Visuel',
   settingsMasterVolume: 'Volume Principal',
   settingsSfxVolume: 'Volume Effets',
   settingsMusicVolume: 'Volume Musique',
@@ -71,6 +72,10 @@ export const FR_LOCALE: TranslationDictionary = {
   settingsAutoPause: 'Pause Auto hors Fenêtre',
   settingsSkipStory: 'Passer les Transmissions',
   settingsShowDecorations: 'Décors Orbitaux',
+  settingsTouchControls: 'Contrôles Tactiles (Bouton Overclock)',
+  touchAuto: 'Auto (Détection Tactile)',
+  touchAlways: 'Toujours Afficher',
+  touchOff: 'Désactivé',
   settingsResetSave: 'Effacer Sauvegarde',
   settingsConfirmWipe: 'Confirmer Effacement',
   settingsCancel: 'Annuler',
@@ -92,6 +97,7 @@ export const FR_LOCALE: TranslationDictionary = {
   studioClickStageHint: 'Cliquez n’importe où sur l’arène pour placer :',
   studioDonePlacing: 'Terminer',
 
+  musicFlowOst: 'OST Music Flow (10 Pistes)',
   musicCyberSynthwave: 'Cyber Synthwave',
   musicRetroArcade: 'Arcade Rétro',
   musicDeepAmbient: 'Ambiance Spatiale',

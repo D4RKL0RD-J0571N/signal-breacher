@@ -6,9 +6,15 @@ import { useI18n } from '../i18n/i18n';
 interface StoryBeatOverlayProps {
   storyBeat: StoryBeatState;
   artMode: ArtRenderMode;
+  showKeyboardHints?: boolean;
   getSlotSrc: (slotId: AssetSlotId) => string | null;
   onAdvance: () => void;
   onSkip: () => void;
+}
+
+/** Strips trailing desktop key hints (e.g. `[Space]`) when running on touch screens. */
+function formatTouchAwareLabel(label: string, showKeyboardHints: boolean): string {
+  return showKeyboardHints ? label : label.replace(/\s*\[[^\]]+\]/g, '').trim();
 }
 
 /**
@@ -17,6 +23,7 @@ interface StoryBeatOverlayProps {
 export const StoryBeatOverlay: React.FC<StoryBeatOverlayProps> = ({
   storyBeat,
   artMode,
+  showKeyboardHints = true,
   getSlotSrc,
   onAdvance,
   onSkip,
@@ -31,26 +38,27 @@ export const StoryBeatOverlay: React.FC<StoryBeatOverlayProps> = ({
 
   return (
     <div
-      className="absolute inset-0 z-30 flex items-end justify-center bg-[#07090E]/58 px-4 pb-10 select-none"
+      className="absolute inset-0 z-30 flex items-end justify-center p-2.5 sm:px-4 sm:pb-10 select-none"
+      style={{ backgroundColor: 'color-mix(in srgb, var(--sb-bg) 58%, transparent)' }}
       data-testid="story-beat-overlay"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div
-        className="w-full max-w-2xl rounded-xl border bg-[#0B0E14]/96 p-4 shadow-2xl"
+        className="w-full max-w-2xl max-h-[88%] overflow-y-auto sb-scroll rounded-xl border bg-[var(--sb-surface)] p-3 sm:p-4 shadow-2xl"
         style={{ borderColor: `${line.accentHex}70` }}
       >
-        <div className="flex items-center justify-between gap-2 mb-2.5 border-b border-slate-800 pb-2">
-          <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-cyan-300">
+        <div className="flex items-center justify-between gap-2 mb-2 border-b border-[var(--sb-border)] pb-1.5">
+          <div className="text-[11px] font-mono uppercase tracking-[0.16em] text-[var(--sb-accent)]">
             {storyBeat.title}
           </div>
-          <div className="text-[10px] font-mono text-slate-400 tabular-nums">
+          <div className="text-[11px] font-mono text-[var(--sb-text-muted)] tabular-nums">
             COMMS {storyBeat.lineIndex + 1}/{storyBeat.lines.length}
           </div>
         </div>
 
-        <div className="flex items-start gap-3.5">
+        <div className="flex items-start gap-3">
           <div
-            className="w-16 h-16 rounded-lg border bg-[#07090E] shrink-0 flex items-center justify-center overflow-hidden"
+            className="w-12 h-12 sm:w-16 sm:h-16 rounded-lg border bg-[var(--sb-bg)] shrink-0 flex items-center justify-center overflow-hidden"
             style={{ borderColor: `${line.accentHex}66` }}
           >
             {portraitSrc ? (
@@ -79,7 +87,7 @@ export const StoryBeatOverlay: React.FC<StoryBeatOverlayProps> = ({
             >
               {line.callsign}
             </div>
-            <p className="text-sm leading-relaxed text-slate-100">{line.text}</p>
+            <p className="text-sm leading-relaxed text-[var(--sb-text)]">{line.text}</p>
           </div>
         </div>
 
@@ -92,9 +100,9 @@ export const StoryBeatOverlay: React.FC<StoryBeatOverlayProps> = ({
               e.currentTarget.blur();
               onSkip();
             }}
-            className="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:border-slate-500 text-slate-300 font-mono text-xs cursor-pointer"
+            className="px-3 py-1.5 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-text-muted)] text-[var(--sb-text-secondary)] font-mono text-xs cursor-pointer"
           >
-            {t('storySkip')}
+            {formatTouchAwareLabel(t('storySkip'), showKeyboardHints)}
           </button>
           <button
             type="button"
@@ -104,9 +112,9 @@ export const StoryBeatOverlay: React.FC<StoryBeatOverlayProps> = ({
               e.currentTarget.blur();
               onAdvance();
             }}
-            className="px-4 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs cursor-pointer"
+            className="px-4 py-1.5 rounded-lg bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] text-[var(--sb-accent-contrast)] font-bold text-xs cursor-pointer"
           >
-            {isLastLine ? t('storyEngage') : t('storyNext')}
+            {formatTouchAwareLabel(isLastLine ? t('storyEngage') : t('storyNext'), showKeyboardHints)}
           </button>
         </div>
       </div>

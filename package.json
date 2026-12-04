@@ -20,13 +20,19 @@
     "package:release": "node scripts/package-release.mjs",
     "package:itch": "npm run build && node scripts/package-release.mjs --itch",
     "package:portable": "npm run build && node scripts/package-release.mjs --portable",
-    "package:all": "npm run build && node scripts/package-release.mjs --all"
+    "package:android": "node scripts/package-release.mjs --android",
+    "package:all": "npm run build && node scripts/package-release.mjs --all",
+    "android:sync": "npm run build && npx cap sync android"
   },
   "dependencies": {
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/cli": "^8.6.3",
     "@tailwindcss/vite": "^4.0.9",
     "@types/node": "^22.13.5",
     "@types/react": "^19.0.10",

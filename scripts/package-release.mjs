@@ -55,7 +55,7 @@ function writePortableLaunchers(portableDir, version) {
     'echo Keep this window open while playing. Press Ctrl+C or close window to stop.',
     'powershell -NoProfile -ExecutionPolicy Bypass -Command ^',
     '"$root = (Resolve-Path \'.\\dist\').Path; ^',
-    '$mime = @{ \'.html\'=\'text/html; charset=utf-8\'; \'.js\'=\'application/javascript; charset=utf-8\'; \'.css\'=\'text/css; charset=utf-8\'; \'.png\'=\'image/png\'; \'.jpg\'=\'image/jpeg\'; \'.svg\'=\'image/svg+xml\'; \'.json\'=\'application/json\'; \'.ico\'=\'image/x-icon\'; \'.woff2\'=\'font/woff2\' }; ^',
+    '$mime = @{ \'.html\'=\'text/html; charset=utf-8\'; \'.js\'=\'application/javascript; charset=utf-8\'; \'.css\'=\'text/css; charset=utf-8\'; \'.png\'=\'image/png\'; \'.jpg\'=\'image/jpeg\'; \'.svg\'=\'image/svg+xml\'; \'.json\'=\'application/json\'; \'.mp3\'=\'audio/mpeg\'; \'.ogg\'=\'audio/ogg\'; \'.wav\'=\'audio/wav\'; \'.ico\'=\'image/x-icon\'; \'.woff2\'=\'font/woff2\' }; ^',
     '$l = [System.Net.HttpListener]::new(); $l.Prefixes.Add(\'http://127.0.0.1:4173/\'); $l.Start(); ^',
     'Start-Process \'http://127.0.0.1:4173/\'; ^',
     'try { while ($l.IsListening) { $ctx = $l.GetContext(); $rel = $ctx.Request.Url.AbsolutePath.TrimStart(\'/\'); if (-not $rel) { $rel = \'index.html\' }; $fp = Join-Path $root ($rel -replace \'/\', \'\\\'); if (-not (Test-Path $fp -PathType Leaf)) { $fp = Join-Path $root \'index.html\' }; $ext = [System.IO.Path]::GetExtension($fp).ToLowerInvariant(); $ctx.Response.ContentType = if ($mime.ContainsKey($ext)) { $mime[$ext] } else { \'application/octet-stream\' }; $bytes = [System.IO.File]::ReadAllBytes($fp); $ctx.Response.ContentLength64 = $bytes.Length; $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length); $ctx.Response.Close(); } } finally { $l.Stop() }"',
@@ -122,6 +122,26 @@ function packageItchArchive(distDir, releaseDir, version) {
   return { zipName, sha256 };
 }
 
+/** Clears a directory safely even if Windows Explorer holds an open handle on the folder itself. */
+function emptyDirectory(dirPath) {
+  if (!fs.existsSync(dirPath)) {
+    fs.mkdirSync(dirPath, { recursive: true });
+    return;
+  }
+  try {
+    fs.rmSync(dirPath, { recursive: true, force: true, maxRetries: 4 });
+    fs.mkdirSync(dirPath, { recursive: true });
+  } catch (err) {
+    if (err && (err.code === 'EBUSY' || err.code === 'EPERM')) {
+      for (const entry of fs.readdirSync(dirPath)) {
+        fs.rmSync(path.join(dirPath, entry), { recursive: true, force: true, maxRetries: 4 });
+      }
+      return;
+    }
+    throw err;
+  }
+}
+
 /** Packages standalone unpacked portable folder + zip (`release/Signal-Breacher-v<ver>-Portable*`). */
 function packagePortableBundle(distDir, releaseDir, version) {
   const portableName = `Signal-Breacher-v${version}-Portable`;
@@ -129,9 +149,8 @@ function packagePortableBundle(distDir, releaseDir, version) {
   const zipName = `${portableName}.zip`;
   const zipPath = path.join(releaseDir, zipName);
 
-  fs.rmSync(portableDir, { recursive: true, force: true });
-  fs.mkdirSync(portableDir, { recursive: true });
-  fs.cpSync(distDir, path.join(portableDir, 'dist'), { recursive: true });
+  emptyDirectory(portableDir);
+  fs.cpSync(distDir, path.join(portableDir, 'dist'), { recursive: true, force: true });
   copyReleaseDocs(portableDir);
   writePortableLaunchers(portableDir, version);
 
@@ -164,13 +183,35 @@ function packageWebBundle(distDir, releaseDir, version) {
   return { zipName, sha256 };
 }
 
-/** Entrypoint selecting Web, Itch, Portable, or All release targets. */
+/** Packages signed release APK if present, otherwise falls back to installable debug APK. */
+function packageAndroidApk(releaseDir, version, required) {
+  const releaseApk = path.join(rootDir, 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk');
+  const debugApk = path.join(rootDir, 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
+  const apkSrc = fs.existsSync(releaseApk) ? releaseApk : fs.existsSync(debugApk) ? debugApk : null;
+  if (!apkSrc) {
+    if (required) {
+      throw new Error('Missing compiled APK under android/app/build/outputs/apk/. Run Gradle assembleRelease or assembleDebug first.');
+    }
+    return null;
+  }
+  const suffix = apkSrc === releaseApk ? 'Android' : 'Android-debug';
+  const outName = `Signal-Breacher-v${version}-${suffix}.apk`;
+  const outPath = path.join(releaseDir, outName);
+  fs.copyFileSync(apkSrc, outPath);
+  const { sha256, bytes } = hashFileSha256(outPath);
+  console.log(`Packaged Android APK: ${path.relative(rootDir, outPath)} (${bytes} bytes)`);
+  console.log(`SHA-256: ${sha256}`);
+  return { zipName: outName, sha256 };
+}
+
+/** Entrypoint selecting Web, Itch, Portable, Android, or All release targets. */
 function main() {
   const args = new Set(process.argv.slice(2));
   const runAll = args.has('--all');
   const runItch = runAll || args.has('--itch');
   const runPortable = runAll || args.has('--portable');
-  const runWeb = runAll || (!runItch && !runPortable);
+  const runAndroid = runAll || args.has('--android');
+  const runWeb = runAll || (!runItch && !runPortable && !runAndroid);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
   const version = pkg.version || '1.0.0';
@@ -195,8 +236,14 @@ function main() {
     const res = packageItchArchive(distDir, releaseDir, version);
     checksumLines.push(`${res.sha256}  ${res.zipName}`);
   }
+  if (runAndroid) {
+    const res = packageAndroidApk(releaseDir, version, args.has('--android') && !runAll);
+    if (res) {
+      checksumLines.push(`${res.sha256}  ${res.zipName}`);
+    }
+  }
 
-  if (checksumLines.length > 0 && (runWeb || runPortable || runAll)) {
+  if (checksumLines.length > 0 && (runWeb || runPortable || runAndroid || runAll)) {
     fs.writeFileSync(
       path.join(releaseDir, 'SHA256SUMS.txt'),
       `${checksumLines.join('\n')}\n`,

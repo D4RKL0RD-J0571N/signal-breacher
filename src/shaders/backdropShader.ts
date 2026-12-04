@@ -29,6 +29,11 @@ uniform float uCoreGlow;
 uniform float uStarfieldDensity;
 uniform float uVignette;
 uniform float uScanlines;
+uniform vec3 uBgBase;
+uniform vec3 uBgContrast;
+uniform vec3 uGridColor;
+uniform vec3 uCoreGlowColor;
+uniform vec3 uStarColor;
 out vec4 fragColor;
 
 float hash21(vec2 p) {
@@ -49,30 +54,29 @@ float starLayer(vec2 coord, float cellPx, float thresh, float phaseOffset) {
 }
 
 void main() {
-  vec3 bg = mix(vec3(0.0431, 0.0549, 0.0784), vec3(0.0275, 0.0353, 0.0549), uHighContrast);
+  vec3 bg = mix(uBgBase, uBgContrast, uHighContrast);
 
   vec2 p = vArenaPos - uShakeOffset;
   vec2 halfArena = uArenaSize * 0.5;
   vec2 centerDelta = (p - halfArena) / halfArena;
 
-  // Procedural deep-space starfield
+  // Procedural deep-space starfield tinted from active ThemeDefinition
   if (uStarfieldDensity > 0.01) {
     float s1 = starLayer(p + vec2(uTimeSec * 4.0, 0.0), 64.0, 0.91, 0.0);
     float s2 = starLayer(p + vec2(0.0, uTimeSec * 2.5), 110.0, 0.87, 2.1);
-    vec3 starCol = vec3(0.62, 0.86, 0.98) * s1 * 0.32 + vec3(0.55, 0.65, 0.95) * s2 * 0.24;
+    vec3 starCol = uStarColor * (s1 * 0.30 + s2 * 0.22);
     bg += starCol * uStarfieldDensity;
   }
 
   // Radial AEGIS-9 Core reactor glow
   float radial = exp(-dot(centerDelta, centerDelta) * 1.45);
-  bg += vec3(0.133, 0.827, 0.933) * radial * (0.045 + uHighContrast * 0.02) * uCoreGlow;
+  bg += uCoreGlowColor * radial * (0.045 + uHighContrast * 0.02) * uCoreGlow;
 
   // 40px vector grid lines
   vec2 gridDist = abs(fract(p / 40.0 - 0.5) - 0.5) * 40.0;
   float lineMask = 1.0 - smoothstep(0.0, 1.15, min(gridDist.x, gridDist.y));
   float gridAlpha = mix(0.06, 0.14, uHighContrast) * uGridOpacity;
-  vec3 gridCol = vec3(0.580, 0.639, 0.722);
-  vec3 outCol = mix(bg, gridCol, clamp(lineMask * gridAlpha, 0.0, 0.65));
+  vec3 outCol = mix(bg, uGridColor, clamp(lineMask * gridAlpha, 0.0, 0.65));
 
   // Optional edge vignette & subtle CRT scanlines
   float vigDist = length(centerDelta);

@@ -12,6 +12,7 @@ import {
   sanitizeShaderConfig,
   type ShaderConfig,
 } from '../shaders/shaderConfig';
+import { sanitizeThemeId, type ThemeId } from '../themes/themeRegistry';
 import { fitAspect16By9 } from '../utils/math';
 import {
   resolveBrowserStorage,
@@ -21,6 +22,7 @@ import {
 export { fitAspect16By9, type MinimalStorage };
 
 export type ViewMode = 'standard' | 'theater';
+export type TouchControlsMode = 'auto' | 'always' | 'off';
 
 export interface GameSettings {
   locale: LocaleId;
@@ -41,6 +43,8 @@ export interface GameSettings {
   viewMode: ViewMode;
   artMode: ArtRenderMode;
   shaderConfig: ShaderConfig;
+  themeId: ThemeId;
+  touchControls: TouchControlsMode;
 }
 
 export interface KeyBindings {
@@ -89,7 +93,7 @@ export function createDefaultSettings(): GameSettings {
     masterVolume: 0.75,
     sfxVolume: 0.85,
     musicVolume: 0.55,
-    musicStyle: 'cyber_synthwave',
+    musicStyle: 'music_flow_ost',
     muted: false,
     screenShakePct: 100,
     showFloatingTexts: true,
@@ -103,6 +107,8 @@ export function createDefaultSettings(): GameSettings {
     viewMode: 'standard',
     artMode: 'nanobanana_sprites',
     shaderConfig: createDefaultShaderConfig(),
+    themeId: 'carbon_amber',
+    touchControls: 'auto',
   };
 }
 
@@ -173,6 +179,9 @@ export function sanitizeSettings(raw: Partial<GameSettings> | undefined): GameSe
     viewMode: raw.viewMode === 'theater' ? 'theater' : 'standard',
     artMode: raw.artMode === 'procedural_sdf' ? 'procedural_sdf' : 'nanobanana_sprites',
     shaderConfig: sanitizeShaderConfig(raw.shaderConfig),
+    themeId: sanitizeThemeId(raw.themeId),
+    touchControls:
+      raw.touchControls === 'always' || raw.touchControls === 'off' ? raw.touchControls : 'auto',
   };
 }
 
