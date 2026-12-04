@@ -126,6 +126,8 @@ export interface EngineRenderFrame {
   scannerRadius: number;
   vacuumRadius: number;
   overclockReadyRatio: number;
+  overclockHoldChargeRatio: number;
+  overclockHoldActive: boolean;
   coreX: number;
   coreY: number;
   coreRadius: number;

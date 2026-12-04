@@ -11,7 +11,7 @@
 [![React 19](https://img.shields.io/badge/React-19-22D3EE?style=for-the-badge&logo=react&logoColor=white)](https://react.dev/)
 [![TypeScript 5.7](https://img.shields.io/badge/TypeScript-5.7_Strict-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![WebGL2](https://img.shields.io/badge/WebGL2-GLSL_ES_3.00_SDF-0EA5E9?style=for-the-badge&logo=webgl&logoColor=white)](#system-architecture)
-[![Tests](https://img.shields.io/badge/Tests-26%2F26_node%3Atest-10B981?style=for-the-badge&logo=node.js&logoColor=white)](#verification--quality)
+[![Tests](https://img.shields.io/badge/Tests-27%2F27_node%3Atest-10B981?style=for-the-badge&logo=node.js&logoColor=white)](#verification--quality)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
 
 </div>
@@ -35,7 +35,7 @@ Under the hood, Signal Breacher runs a **dual visual pipeline** that lets player
 | **Dual Art & Orbital Decorations** | Toggle instantaneously between the **37-slot NanoBanana Sprite Pack** (`public/assets/nanobanana/*.png`) and procedural **GLSL ES 3.00 Instanced SDF Shaders** (`<= 3` GPU draw calls), enriched with layered orbital props (`Relay Pylons`, `Nav Beacons`, `Hull Debris`, `Nebula Wisps`) supporting `below_grid`/`above_grid` placement and `SPR`/`SDF` parity. |
 | **4-Tab In-Game Studio & Themes** | Live in-game editor uniting **Assets (`37` bespoke PNG slots, `0` placeholders)**, **Decorations** (live click-to-place stage cursor & transform sliders), **Shaders & Themes** (4 CV-calibrated color themes: `Command Carbon`, `Orbital Aerospace`, `Red Alert Reactor`, `Phosphor Terminal` + 4 GLSL presets & custom uniforms), **Audio & Sandbox** (3 procedural music styles, mood previews, combat FX triggers), and unified **Mod Pack v2** JSON export/import. |
 | **4 Asymmetric Operators & 20-Node Lattice** | Play as **VEX**, **KARA**, **ZERO**, or **BASTION** — each with distinct build rules and drawbacks — paired with a persistent **20-node Radial Research Lattice** (`1.45^L` cost scaling) and **Discovery Codex**. |
-| **Zero-GC Engine, Effects, OST & Cloud v2** | Deterministic 32-bit LCG PRNG, **240-slot Shard Pool** + **256-slot GPU Particle Pool**, `35ms` chromatic SFX + **10-track Music Flow OST / 20 sliced Stingers & SFX** (`AudioAssetBank` + 3-style procedural Web Audio fallback + **Credits 10-Track OST Player**), `~16 Hz` throttled React HUD, `26/26` `node:test` specs, and **FNV-1a checksummed** Cloud Save v2. |
+| **Zero-GC Engine, Effects, OST, Android & Cloud v2** | Deterministic 32-bit LCG PRNG, **240-slot Shard Pool** + **256-slot GPU Particle Pool**, `35ms` chromatic SFX + **10-track Music Flow OST / 20 sliced Stingers & SFX** (`AudioAssetBank` + 3-style procedural Web Audio fallback + **Credits 10-Track OST Player**), `~16 Hz` throttled React HUD, **Capacitor Android** (`sensorLandscape`, immersive fullscreen, Drag-to-Aim + `0.28s` Hold-to-Overclock touch pad & haptics, compact mobile UI), `27/27` `node:test` specs, and **FNV-1a checksummed** Cloud Save v2. |
 
 ---
 
@@ -165,19 +165,23 @@ npm run dev
 | `npm run package:release` | Package `dist/`, `README.md`, and `LICENSE` into `release/Signal-Breacher-v<version>-Web.zip` + `SHA256SUMS.txt`. |
 | `npm run package:itch` | Build relative-path `./` bundle and package root-level `index.html` into `release/Signal-Breacher-v<version>-Itchio.zip` for itch.io HTML5 upload. |
 | `npm run package:portable` | Build an unpacked runnable folder `release/Signal-Breacher-v<version>-Portable/` + `.zip` with one-click Windows (`.bat`) & macOS/Linux (`.sh`) local servers. |
-| `npm run package:all` | Build production `dist/` and generate `Web`, `Portable`, and `Itchio` archives + combined `SHA256SUMS.txt`. |
+| `npm run android:sync` | Build `dist/` and sync web assets & plugins into the Capacitor `android/` project. |
+| `npm run package:android` | Copy compiled Android debug APK (`android/app/build/outputs/apk/debug/app-debug.apk`) into `release/` with SHA-256 digest. |
+| `npm run package:all` | Build production `dist/` and generate `Web`, `Portable`, `Itchio`, and (if built) `Android-debug.apk` artifacts + combined `SHA256SUMS.txt`. |
+
+> **Android APK Build**: After running `npm run android:sync`, compile a debug APK via `cd android && ./gradlew assembleDebug` (Windows: `.\gradlew.bat assembleDebug`). Requires JDK 21 and Android SDK 36 (`ANDROID_HOME`).
 
 ### Verification & Quality
 
 Every push and pull request to `main` runs automated verification via [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 - **`tsc --noEmit`**: Zero TypeScript errors under strict mode.
-- **`26/26` Deterministic Unit Tests** across `6` test suites:
+- **`27/27` Deterministic Unit Tests** across `6` test suites:
   - [`src/domain/breachDomain.test.ts`](src/domain/breachDomain.test.ts) — 20-node DAG integrity, `1.45^L` cost scaling, XP & fusion validation
   - [`src/domain/storyAndSwarm.test.ts`](src/domain/storyAndSwarm.test.ts) — Sector 1–6 Story Beats, pause gate, Galaga wave transitions, Void Bolt interception
   - [`src/engine/signalBreacherEngine.test.ts`](src/engine/signalBreacherEngine.test.ts) — 240-slot 0-GC pool reuse, seeded LCG determinism, status effects, defeat/victory resolution, mid-run fusion
-  - [`src/persistence/persistence.test.ts`](src/persistence/persistence.test.ts) — Strict `16:9` aspect containment, `v1 -> v2` 100% shard refund migration, FNV-1a checksum round-trip & tamper rejection, 8 achievements
+  - [`src/persistence/persistence.test.ts`](src/persistence/persistence.test.ts) — Strict `16:9` aspect containment, `v1 -> v2` 100% shard refund migration, FNV-1a checksum round-trip & tamper rejection, 8 achievements, and touch controls sanitization
   - [`src/assets/assetPackRegistry.test.ts`](src/assets/assetPackRegistry.test.ts) — Complete 37-slot entity/operator/arsenal/decoration coverage and JSON manifest import/export validation
-  - [`src/utils/foundationAndEditor.test.ts`](src/utils/foundationAndEditor.test.ts) — Math/angle wrap/PRNG helpers, EN/ES/FR/DE i18n parity, 256-slot `EffectsManager`, Shader presets, Decorations & Mod Pack v2/v1 codec, Escort Drone orientation AI, CV `ThemeRegistry` & color separation, Music Flow OST & SFX registry checks
+  - [`src/utils/foundationAndEditor.test.ts`](src/utils/foundationAndEditor.test.ts) — Math/angle wrap/PRNG helpers, EN/ES/FR/DE i18n parity, 256-slot `EffectsManager`, Shader presets, Decorations & Mod Pack v2/v1 codec, Escort Drone orientation AI, CV `ThemeRegistry` & color separation, Music Flow OST & SFX registry checks, and `TouchControlController` + Hold-to-Overclock charge loop
 
 ---
 
@@ -209,6 +213,7 @@ signal-breacher/
 ├── .github/workflows/
 │   ├── ci.yml                        # Lint, deterministic test suite & Vite build CI
 │   └── release.yml                   # Tag-triggered zip packaging & GitHub Release workflow
+├── android/                          # Capacitor Android project (sensorLandscape, immersive UI, icons)
 ├── docs/
 │   ├── ARCHITECTURE.md               # Deep technical architecture & redesign spec
 │   └── images/
@@ -236,6 +241,7 @@ signal-breacher/
 │   ├── effects/                      # EffectsManager (256-slot 0-GC particles, shockwaves, trauma, hitstop)
 │   ├── engine/                       # Deterministic simulation, boss, swarmSimulation & shardPool
 │   ├── i18n/                         # Type-safe EN/ES/FR/DE dictionaries & I18nProvider
+│   ├── input/                        # TouchControlController (drag-to-aim & Hold-to-Overclock state machine)
 │   ├── persistence/                  # Settings, KeyBindings, v1->v2 migration & FNV-1a Cloud Save v2
 │   ├── renderer/                     # WebGL2 instanced renderer & Canvas 2D overlay/fallback
 │   ├── shaders/                      # Modular GLSL ES 3.00 shaders & 4 tunable visual presets

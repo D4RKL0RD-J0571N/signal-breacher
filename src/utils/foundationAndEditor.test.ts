@@ -19,6 +19,7 @@ import {
 } from '../shaders/shaderConfig';
 import { sanitizeThemeId, THEME_DEFINITIONS, THEME_OPTIONS, getThemeDefinition } from '../themes/themeRegistry';
 import { sanitizeMusicStyle } from '../audio/musicEngine';
+import { TouchControlController } from '../input/touchControlController';
 import {
   AUDIO_SFX_URLS,
   AUDIO_STINGER_URLS,
@@ -242,4 +243,32 @@ test('Music Flow OST registry, mood routing, and sliced SFX/stinger mapping work
   assert.ok(AUDIO_SFX_URLS.cryo_shatter.length >= 2);
   assert.ok(AUDIO_SFX_URLS.arc_zap.length >= 2);
   assert.ok(AUDIO_SFX_URLS.null_mine_detonate.length >= 2);
+});
+
+test('Android TouchControlController drag-to-aim and Hold-to-Overclock charge cleanly', () => {
+  const ctrl = new TouchControlController();
+  const stageAction = ctrl.handleStagePointerDown(1, 'touch', 0, true);
+  assert.equal(stageAction.trackAim, true);
+  assert.equal(stageAction.triggerImmediatePulse, false);
+  assert.equal(ctrl.isOverclockHeld(), true);
+  assert.equal(ctrl.shouldTrackMove(2, 'touch'), false);
+  assert.equal(ctrl.shouldTrackMove(1, 'touch'), true);
+
+  ctrl.setPadHoldActive(true);
+  ctrl.handleStagePointerEnd(1, 'touch');
+  assert.equal(ctrl.isOverclockHeld(), true, 'Secondary pad keeps Overclock held across aim thumb lift');
+  ctrl.setPadHoldActive(false);
+  assert.equal(ctrl.isOverclockHeld(), false);
+
+  const engine = new SignalBreacherEngine(909);
+  engine.startRun('op_conductor', false, { suppressStoryBeat: true });
+  engine.setOverclockHoldActive(true);
+  for (let i = 0; i < 4; i++) engine.step(0.04); // 0.16s < 0.28s threshold
+  const midSnap = engine.getHudSnapshot();
+  assert.ok(midSnap.overclockHoldChargeRatio > 0.4 && midSnap.overclockHoldActive);
+
+  // Pushing past 0.28s threshold triggers Overclock pulse automatically without extra tap
+  for (let i = 0; i < 4; i++) engine.step(0.04); // 0.32s total
+  const firedSnap = engine.getHudSnapshot();
+  assert.ok(firedSnap.overclockCooldownRemaining > 0, 'Overclock fired automatically on sustained hold');
 });

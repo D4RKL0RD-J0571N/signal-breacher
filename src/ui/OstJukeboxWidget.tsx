@@ -43,7 +43,7 @@ export const OstJukeboxWidget: React.FC<OstJukeboxWidgetProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 font-mono text-[10px]">
+        <div className="flex items-center gap-1.5 font-mono text-xs">
           <button
             type="button"
             tabIndex={-1}
@@ -105,11 +105,11 @@ export const OstJukeboxWidget: React.FC<OstJukeboxWidgetProps> = ({
                   : 'border-[var(--sb-border)] bg-[var(--sb-bg)]/85 text-[var(--sb-text-secondary)] hover:border-[var(--sb-border-strong)]'
               }`}
             >
-              <span className="font-mono text-[11px] truncate">
+              <span className="font-mono text-xs truncate">
                 <span className="opacity-70 mr-1.5">{track.trackNumber}.</span>
                 <span className="font-semibold">{track.title}</span>
               </span>
-              <span className="font-mono text-[10px] opacity-75 shrink-0 tabular-nums">
+              <span className="font-mono text-[11px] opacity-75 shrink-0 tabular-nums">
                 {track.contextLabel} · {track.durationLabel}
               </span>
             </button>

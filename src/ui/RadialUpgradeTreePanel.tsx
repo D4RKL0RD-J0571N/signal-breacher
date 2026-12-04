@@ -81,19 +81,19 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
       data-testid="upgrade-tree-panel"
     >
       {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-[var(--sb-border)] bg-[var(--sb-surface)]">
-        <div className="flex items-center gap-3">
-          <span className="text-sm font-bold tracking-wide text-[var(--sb-accent)] font-mono">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 border-b border-[var(--sb-border)] bg-[var(--sb-surface)]">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs sm:text-sm font-bold tracking-wide text-[var(--sb-accent)] font-mono">
             RESEARCH LATTICE
           </span>
           <span
-            className="px-2.5 py-0.5 rounded bg-[var(--sb-secondary-soft)] border border-[var(--sb-border-accent)] text-[var(--sb-accent)] font-mono text-xs font-bold tabular-nums"
+            className="px-2 py-0.5 rounded bg-[var(--sb-secondary-soft)] border border-[var(--sb-border-accent)] text-[var(--sb-accent)] font-mono text-xs font-bold tabular-nums"
             data-testid="tree-wallet-shards"
           >
             {hud.walletShards} SHARDS
           </span>
           <span className="text-xs font-mono text-[var(--sb-text-muted)] tabular-nums">
-            {hud.unlockedNodes}/20 UNLOCKED
+            {hud.unlockedNodes}/20
           </span>
         </div>
 
@@ -188,16 +188,16 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
       </div>
 
       {/* Main Split Body */}
-      <div className="flex-1 min-h-0 flex">
-        <div className="flex-1 min-w-0 relative overflow-auto sb-scroll bg-[var(--sb-bg)] flex items-center justify-center">
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row">
+        <div className="flex-1 min-w-0 min-h-[180px] relative overflow-auto sb-scroll bg-[var(--sb-bg)] flex items-center justify-center p-2">
           {viewMode === 'radial' ? (
             <div
-              className="transition-transform duration-150 origin-center"
+              className="w-full max-w-[680px] transition-transform duration-150 origin-center"
               style={{ transform: `scale(${zoomPct / 100})` }}
             >
               <svg
                 viewBox="0 0 800 552"
-                className="w-[700px] max-w-none h-auto"
+                className="w-full h-auto"
                 data-testid="radial-tree-svg"
               >
                 {([1, 2, 3] as const).map((ring) => (
@@ -381,8 +381,8 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
           )}
         </div>
 
-        {/* Right: Inspector */}
-        <div className="w-72 shrink-0 border-l border-[var(--sb-border)] bg-[var(--sb-surface)] p-3.5 flex flex-col justify-between overflow-y-auto sb-scroll">
+        {/* Bottom/Right: Inspector */}
+        <div className="w-full max-h-[45%] md:max-h-none md:w-72 shrink-0 border-t md:border-t-0 md:border-l border-[var(--sb-border)] bg-[var(--sb-surface)] p-3 sm:p-3.5 flex flex-col justify-between overflow-y-auto sb-scroll">
           <div>
             <div className="flex items-center justify-between text-[11px] font-mono mb-1">
               <span style={{ color: BRANCH_COLORS[selectedNode.branch] }}>

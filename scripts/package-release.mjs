@@ -183,13 +183,32 @@ function packageWebBundle(distDir, releaseDir, version) {
   return { zipName, sha256 };
 }
 
-/** Entrypoint selecting Web, Itch, Portable, or All release targets. */
+/** Packages Android debug APK if built (`release/Signal-Breacher-v<ver>-Android-debug.apk`). */
+function packageAndroidApk(releaseDir, version, required) {
+  const apkSrc = path.join(rootDir, 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
+  if (!fs.existsSync(apkSrc)) {
+    if (required) {
+      throw new Error('Missing android/app/build/outputs/apk/debug/app-debug.apk. Build via Gradle assembleDebug first.');
+    }
+    return null;
+  }
+  const outName = `Signal-Breacher-v${version}-Android-debug.apk`;
+  const outPath = path.join(releaseDir, outName);
+  fs.copyFileSync(apkSrc, outPath);
+  const { sha256, bytes } = hashFileSha256(outPath);
+  console.log(`Packaged Android APK: ${path.relative(rootDir, outPath)} (${bytes} bytes)`);
+  console.log(`SHA-256: ${sha256}`);
+  return { zipName: outName, sha256 };
+}
+
+/** Entrypoint selecting Web, Itch, Portable, Android, or All release targets. */
 function main() {
   const args = new Set(process.argv.slice(2));
   const runAll = args.has('--all');
   const runItch = runAll || args.has('--itch');
   const runPortable = runAll || args.has('--portable');
-  const runWeb = runAll || (!runItch && !runPortable);
+  const runAndroid = runAll || args.has('--android');
+  const runWeb = runAll || (!runItch && !runPortable && !runAndroid);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
   const version = pkg.version || '1.0.0';
@@ -214,8 +233,14 @@ function main() {
     const res = packageItchArchive(distDir, releaseDir, version);
     checksumLines.push(`${res.sha256}  ${res.zipName}`);
   }
+  if (runAndroid) {
+    const res = packageAndroidApk(releaseDir, version, args.has('--android') && !runAll);
+    if (res) {
+      checksumLines.push(`${res.sha256}  ${res.zipName}`);
+    }
+  }
 
-  if (checksumLines.length > 0 && (runWeb || runPortable || runAll)) {
+  if (checksumLines.length > 0 && (runWeb || runPortable || runAndroid || runAll)) {
     fs.writeFileSync(
       path.join(releaseDir, 'SHA256SUMS.txt'),
       `${checksumLines.join('\n')}\n`,

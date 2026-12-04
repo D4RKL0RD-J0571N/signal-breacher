@@ -51,6 +51,9 @@ test('fitAspect16By9 locks stage strictly to 16:9 within any container', () => {
   assert.equal(clean.themeId, 'titanium_aerospace');
   assert.equal(sanitizeSettings({ themeId: 'non_existent' as never }).themeId, 'carbon_amber');
   assert.equal(createDefaultSettings().themeId, 'carbon_amber');
+  assert.equal(createDefaultSettings().touchControls, 'auto');
+  assert.equal(sanitizeSettings({ touchControls: 'always' }).touchControls, 'always');
+  assert.equal(sanitizeSettings({ touchControls: 'bad' as never }).touchControls, 'auto');
 });
 
 test('Legacy v1 profile migrates non-destructively to v2 with 100% shard refund', () => {

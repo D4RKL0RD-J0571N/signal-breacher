@@ -11,6 +11,7 @@ import { useI18n } from '../i18n/i18n';
 interface LevelChoiceModalProps {
   hud: HudSnapshot;
   artMode: ArtRenderMode;
+  showKeyboardHints?: boolean;
   getSlotSrc: (slotId: AssetSlotId) => string | null;
   onSelectOffer: (offerId: string, replaceSlotIndex?: number) => void;
   onReroll: () => void;
@@ -22,6 +23,7 @@ interface LevelChoiceModalProps {
 export const LevelChoiceModal: React.FC<LevelChoiceModalProps> = ({
   hud,
   artMode,
+  showKeyboardHints = true,
   getSlotSrc,
   onSelectOffer,
   onReroll,
@@ -232,14 +234,16 @@ export const LevelChoiceModal: React.FC<LevelChoiceModalProps> = ({
                   e.currentTarget.blur();
                   onSelectOffer(offer.offerId);
                 }}
-                className="text-left flex flex-col justify-between p-3 rounded-xl border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-accent)] hover:bg-[var(--sb-elevated)] transition cursor-pointer"
+                className="text-left flex flex-col justify-between p-3 sm:p-3.5 rounded-xl border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-accent)] hover:bg-[var(--sb-elevated)] transition cursor-pointer min-h-[112px]"
               >
                 <div>
-                  <div className="flex items-center justify-between text-[10px] font-mono mb-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-mono mb-1.5">
                     <span style={{ color: offer.accentHex }}>{offer.subtitle}</span>
-                    <span className="px-1.5 py-0.5 rounded bg-[var(--sb-elevated)] text-[var(--sb-text-secondary)]">
-                      [{idx + 1}]
-                    </span>
+                    {showKeyboardHints && (
+                      <span className="px-1.5 py-0.5 rounded bg-[var(--sb-elevated)] text-[var(--sb-text-secondary)]">
+                        [{idx + 1}]
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-2 mb-1.5">
                     {iconSrc && (
@@ -256,7 +260,7 @@ export const LevelChoiceModal: React.FC<LevelChoiceModalProps> = ({
                   </div>
                 </div>
 
-                <div className="pt-2 border-t border-[var(--sb-border)] text-[11px] text-[var(--sb-accent)] leading-snug">
+                <div className="pt-2 border-t border-[var(--sb-border)] text-xs text-[var(--sb-accent)] leading-snug">
                   Trade-off: {offer.tradeOff}
                 </div>
               </button>

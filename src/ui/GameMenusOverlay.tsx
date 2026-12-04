@@ -26,6 +26,7 @@ import {
   type GameSettings,
   type KeyBindings,
   type SaveProfile,
+  type TouchControlsMode,
 } from '../persistence/settingsStore';
 import { THEME_OPTIONS, type ThemeId } from '../themes/themeRegistry';
 import { OstJukeboxWidget } from './OstJukeboxWidget';
@@ -131,12 +132,12 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
 
   return (
     <div
-      className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 backdrop-blur-[2px] p-4 select-none"
+      className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 backdrop-blur-[2px] p-2 sm:p-4 select-none"
       data-testid={`modal-${menu}`}
     >
-      <div className="w-full max-w-2xl max-h-[90%] flex flex-col rounded-xl border border-[var(--sb-accent)]/35 bg-[var(--sb-surface)] shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3 border-b border-[var(--sb-border)] bg-[var(--sb-bg)]">
-          <h2 className="text-base font-bold font-mono tracking-wide text-[var(--sb-accent)]">
+      <div className="w-full max-w-2xl max-h-[94%] flex flex-col rounded-xl border border-[var(--sb-accent)]/35 bg-[var(--sb-surface)] shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-2.5 sm:py-3 border-b border-[var(--sb-border)] bg-[var(--sb-bg)]">
+          <h2 className="text-sm sm:text-base font-bold font-mono tracking-wide text-[var(--sb-accent)]">
             {menuTitle[menu]}
           </h2>
           <button
@@ -147,13 +148,13 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
               e.currentTarget.blur();
               onClose();
             }}
-            className="px-3 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-accent)]/60 text-xs font-mono text-[var(--sb-text-secondary)] hover:text-[var(--sb-text)] cursor-pointer"
+            className="px-3 py-1.5 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-accent)]/60 text-xs font-mono text-[var(--sb-text-secondary)] hover:text-[var(--sb-text)] cursor-pointer"
           >
             {t('menuClose')}
           </button>
         </div>
 
-        <div className="p-5 overflow-y-auto sb-scroll text-xs text-[var(--sb-text)] space-y-4">
+        <div className="p-3.5 sm:p-5 overflow-y-auto sb-scroll text-xs text-[var(--sb-text)] space-y-4">
           {menu === 'settings' && (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -325,6 +326,22 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                     className="w-full sb-range"
                   />
                 </label>
+
+                <label className="sm:col-span-2 block space-y-1.5">
+                  <div className="font-mono text-[var(--sb-text)]">{t('settingsTouchControls')}</div>
+                  <select
+                    data-testid="settings-touch-select"
+                    value={settings.touchControls}
+                    onChange={(e) =>
+                      onUpdateSettings({ touchControls: e.target.value as TouchControlsMode })
+                    }
+                    className="w-full rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] px-2.5 py-1.5 text-xs font-mono text-[var(--sb-accent)]"
+                  >
+                    <option value="auto">{t('touchAuto')}</option>
+                    <option value="always">{t('touchAlways')}</option>
+                    <option value="off">{t('touchOff')}</option>
+                  </select>
+                </label>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
@@ -407,15 +424,15 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="p-3 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)]/80">
-                  <div className="text-[var(--sb-accent)] font-mono font-bold mb-1">MOUSE SWEEP</div>
-                  <p className="text-[var(--sb-text-secondary)]">
-                    Aim scanner, pulses, mines, and Core-launched darts; sweep across dropped shards to vacuum.
+                  <div className="text-[var(--sb-accent)] font-mono font-bold mb-1">ANDROID TOUCH &amp; DRAG</div>
+                  <p className="text-[var(--sb-text-secondary)] leading-relaxed">
+                    Drag anywhere to aim &amp; vacuum shards. Keep pressing the screen or hold the bottom-right OVERCLOCK pad to charge (+28% magnet pull) and continuously fire Overclock Pulses.
                   </p>
                 </div>
                 <div className="p-3 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)]/80">
-                  <div className="text-[var(--sb-accent)] font-mono font-bold mb-1">LEFT-CLICK / 1-3</div>
-                  <p className="text-[var(--sb-text-secondary)]">
-                    Left-Click fires Overclock Pulse. Keys 1, 2, 3 pick cards during Level-Up; F opens Fusion Lab.
+                  <div className="text-[var(--sb-accent)] font-mono font-bold mb-1">DESKTOP MOUSE / KEYS 1–3</div>
+                  <p className="text-[var(--sb-text-secondary)] leading-relaxed">
+                    Mouse aims; Left-Click or Space fires (and holds) Overclock Pulse. Keys 1–3 pick cards; F opens Fusion Lab.
                   </p>
                 </div>
               </div>

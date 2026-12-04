@@ -369,7 +369,7 @@ export class CanvasOverlayRenderer {
       ctx.stroke();
     }
 
-    // 3. Overclock recharge ring around cursor when recharging
+    // 3. Overclock recharge + Hold-to-Overclock charge rings around reticle
     if (frame.phase === 'ActiveRun' && frame.overclockReadyRatio < 0.999) {
       ctx.beginPath();
       ctx.arc(
@@ -382,6 +382,28 @@ export class CanvasOverlayRenderer {
       ctx.strokeStyle = theme.arena.reticlePrimary;
       ctx.lineWidth = 2;
       ctx.stroke();
+    }
+    if (frame.phase === 'ActiveRun' && (frame.overclockHoldChargeRatio > 0.02 || frame.overclockHoldActive)) {
+      const chargeR = 23 + (frame.overclockHoldActive ? Math.sin(this.animTimeSec * 18) * 1.5 : 0);
+      ctx.beginPath();
+      ctx.arc(frame.cursorX, frame.cursorY, chargeR, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(244, 244, 245, 0.22)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      if (frame.overclockHoldChargeRatio > 0.02) {
+        ctx.beginPath();
+        ctx.arc(
+          frame.cursorX,
+          frame.cursorY,
+          chargeR,
+          -Math.PI * 0.5,
+          -Math.PI * 0.5 + Math.PI * 2 * frame.overclockHoldChargeRatio
+        );
+        ctx.strokeStyle = theme.arena.shardFill;
+        ctx.lineWidth = 3.2;
+        ctx.stroke();
+      }
     }
 
     // 4. Floating +Shard / combat texts

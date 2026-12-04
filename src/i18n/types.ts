@@ -80,6 +80,10 @@ export interface TranslationDictionary {
   settingsAutoPause: string;
   settingsSkipStory: string;
   settingsShowDecorations: string;
+  settingsTouchControls: string;
+  touchAuto: string;
+  touchAlways: string;
+  touchOff: string;
   settingsResetSave: string;
   settingsConfirmWipe: string;
   settingsCancel: string;

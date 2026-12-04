@@ -90,3 +90,12 @@ As part of the roguelite redesign (`REDESIGN_AUDIT.md`, now consolidated here), 
 - Core Integrity defense across 6 escalating stages + Nullifier Sovereign boss.
 - A **20-node Radial Research Lattice** (`Arsenal`, `Fusion`, `Operators`, `Firewall Research`) focused on unlocking mechanics, operators, and bounded baseline calibration.
 - Full 100% shard refund migration for all existing `v1` profiles and cloud exports.
+
+---
+
+## 7. Android Capacitor Runtime & Touch Controls (`android/`, `src/input/`)
+
+- **Touch Input State Machine (`src/input/touchControlController.ts`)**: Distinguishes primary touch aiming drags from press-and-hold Overclock charging so initial touch down moves the scanner without unintended Overclock discharge, while sustaining contact (`0.28s` charge threshold) engages `setOverclockHoldActive(true)` for continuous Overclock surging and `+28%` shard magnet focus.
+- **2-Thumb Reactor Pad (`src/ui/TouchHudControls.tsx`)**: Renders a bottom-right radial SVG hold pad with independent pointer capture so one thumb steers while the other holds Overclock (toggleable in Settings via `Auto` / `Always Show` / `Off`).
+- **Compact Mobile HUD & Responsive Modals**: Hides desktop chrome buttons (`Studio` / `Art`) on compact mobile viewports (`< 920px` or touch mode) and omits desktop keycap prompts (`[Esc]`, `[Space]`, `[1]–[3]`) while stacking multi-column drawers cleanly.
+- **Capacitor Android Wrapper (`capacitor.config.ts`, `android/`)**: Configures `sensorLandscape` lock + `VIBRATE` permission in `AndroidManifest.xml`, Signal Carbon (`#0E0F11`) adaptive icons/splash assets from `title_emblem.png`, edge-to-edge sticky immersive bars via `WindowInsetsControllerCompat` in `MainActivity.java`, and `@capacitor/app` hardware back-button routing.

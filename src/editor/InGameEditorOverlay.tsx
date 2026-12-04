@@ -93,18 +93,18 @@ export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
 
   return (
     <div
-      className="absolute inset-0 z-40 flex items-center justify-center p-4 select-none"
+      className="absolute inset-0 z-40 flex items-center justify-center p-2 sm:p-4 select-none"
       style={{ backgroundColor: 'color-mix(in srgb, var(--sb-bg) 88%, transparent)' }}
       data-testid="studio-editor-overlay"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="w-full max-w-4xl max-h-[92%] flex flex-col rounded-xl border border-[var(--sb-border-accent)] bg-[var(--sb-surface)] shadow-2xl overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 border-b border-[var(--sb-border)] bg-[var(--sb-bg)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 py-2.5 sm:py-3 border-b border-[var(--sb-border)] bg-[var(--sb-bg)]">
           <div>
             <h2 className="text-base font-bold font-mono text-[var(--sb-accent)]">{t('studioTitle')}</h2>
-            <p className="text-[11px] text-[var(--sb-text-muted)]">{t('studioSubtitle')}</p>
+            <p className="text-xs text-[var(--sb-text-muted)]">{t('studioSubtitle')}</p>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {tabs.map((item) => (
               <button
                 key={item.id}
@@ -112,7 +112,7 @@ export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
                 tabIndex={-1}
                 data-testid={`studio-tab-${item.id}`}
                 onClick={() => setTab(item.id)}
-                className={`px-2.5 py-1 rounded border font-mono text-[11px] font-semibold cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded border font-mono text-xs font-semibold cursor-pointer ${
                   tab === item.id
                     ? 'border-[var(--sb-accent)] bg-[var(--sb-secondary-soft)] text-[var(--sb-accent)]'
                     : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)] text-[var(--sb-text-secondary)] hover:border-[var(--sb-text-muted)]'
@@ -126,14 +126,14 @@ export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
               tabIndex={-1}
               data-testid="studio-close-btn"
               onClick={onClose}
-              className="ml-2 px-3 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-accent)] text-[var(--sb-text)] text-xs font-mono cursor-pointer"
+              className="ml-1 px-3 py-1.5 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-accent)] text-[var(--sb-text)] text-xs font-mono cursor-pointer"
             >
               {t('menuClose')}
             </button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto sb-scroll p-5 space-y-5 text-xs text-[var(--sb-text)]">
+        <div className="flex-1 overflow-y-auto sb-scroll p-3 sm:p-5 space-y-5 text-xs text-[var(--sb-text)]">
           {tab === 'assets' && (
             <AssetEditorTab
               artMode={artMode}

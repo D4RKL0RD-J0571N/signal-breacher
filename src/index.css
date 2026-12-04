@@ -29,10 +29,22 @@ html,
 body,
 #root {
   height: 100%;
+  height: 100dvh;
   margin: 0;
+  padding: 0;
   background-color: var(--sb-bg);
   color: var(--sb-text);
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.sb-stage-touch {
+  touch-action: none;
+  overscroll-behavior: none;
 }
 
 .tabular-nums {

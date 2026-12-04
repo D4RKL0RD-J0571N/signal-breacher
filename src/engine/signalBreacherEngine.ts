@@ -195,6 +195,8 @@ export interface HudSnapshot {
   overclockCooldownRemaining: number;
   overclockCooldownSec: number;
   overclockReadyRatio: number;
+  overclockHoldChargeRatio: number;
+  overclockHoldActive: boolean;
   activeAttacks: AttackInstance[];
   maxActiveSlots: number;
   passives: PassiveInstance[];
@@ -366,6 +368,8 @@ export class SignalBreacherEngine {
   private cursorY = 180;
   private spawnTimer = 0;
   private overclockCooldownRemaining = 0;
+  private overclockHoldActive = false;
+  private overclockHoldSec = 0;
 
   private lastRunSummary: RunSummarySnapshot | null = null;
 
@@ -539,6 +543,8 @@ export class SignalBreacherEngine {
       scannerRadius: 60,
       vacuumRadius: this.research.vacuumRadius,
       overclockReadyRatio: 1,
+      overclockHoldChargeRatio: 0,
+      overclockHoldActive: false,
       coreX: CORE_X,
       coreY: CORE_Y,
       coreRadius: CORE_RADIUS,
@@ -604,6 +610,14 @@ export class SignalBreacherEngine {
   setCursor(x: number, y: number): void {
     this.cursorX = Math.max(0, Math.min(ARENA_WIDTH, x));
     this.cursorY = Math.max(0, Math.min(ARENA_HEIGHT, y));
+  }
+
+  /** Enables or releases continuous Press-and-Hold Overclock charging + magnet boost. */
+  setOverclockHoldActive(active: boolean): void {
+    this.overclockHoldActive = active;
+    if (!active) {
+      this.overclockHoldSec = 0;
+    }
   }
 
   setSelectedOperator(operatorId: string): boolean {
@@ -861,6 +875,8 @@ export class SignalBreacherEngine {
     this.lastCoreDamageSource = 'Overwhelmed by firewall threats';
     this.spawnTimer = 0;
     this.overclockCooldownRemaining = 0;
+    this.overclockHoldActive = false;
+    this.overclockHoldSec = 0;
     this.pendingChoice = null;
     this.pendingReplacementOffer = null;
     this.pendingStoryBeat = null;
@@ -1670,9 +1686,9 @@ export class SignalBreacherEngine {
       radius,
       4.5,
       0.28,
-      34 / 255,
-      211 / 255,
-      238 / 255
+      245 / 255,
+      158 / 255,
+      11 / 255
     );
     this.addTrauma(0.36);
     this.effects.spawnParticleBurst(
@@ -1681,9 +1697,9 @@ export class SignalBreacherEngine {
       14,
       65,
       205,
-      34 / 255,
-      211 / 255,
-      238 / 255,
+      251 / 255,
+      191 / 255,
+      36 / 255,
       () => this.nextRng(),
       3.1
     );
@@ -2557,6 +2573,8 @@ export class SignalBreacherEngine {
     this.pendingChoice = null;
     this.pendingReplacementOffer = null;
     this.pendingStoryBeat = null;
+    this.overclockHoldActive = false;
+    this.overclockHoldSec = 0;
     this.phase = RunPhase.RunSummary;
   }
 
@@ -2595,6 +2613,19 @@ export class SignalBreacherEngine {
     if (this.phase !== RunPhase.ActiveRun) return;
 
     this.overclockCooldownRemaining = Math.max(0, this.overclockCooldownRemaining - simDt);
+    if (this.overclockHoldActive) {
+      if (this.overclockCooldownRemaining <= 0) {
+        this.overclockHoldSec += simDt;
+        if (this.overclockHoldSec >= 0.28) {
+          this.triggerOverclockPulse();
+          this.overclockHoldSec = 0;
+        }
+      } else {
+        this.overclockHoldSec = 0;
+      }
+    } else if (this.overclockHoldSec > 0) {
+      this.overclockHoldSec = Math.max(0, this.overclockHoldSec - simDt * 3.5);
+    }
     if (this.coreShieldTimer > 0) this.coreShieldTimer = Math.max(0, this.coreShieldTimer - simDt);
     if (this.reactivePlatingCd > 0) this.reactivePlatingCd = Math.max(0, this.reactivePlatingCd - simDt);
     if (this.extractionWindowSec > 0) {
@@ -2683,12 +2714,13 @@ export class SignalBreacherEngine {
     this.stepProjectiles(simDt);
     if (this.phase !== RunPhase.ActiveRun) return;
 
-    // Shard Pool physics & vacuum
+    // Shard Pool physics & vacuum (+28% magnet focus while holding Overclock)
+    const vacuumMult = this.overclockHoldActive ? 1.28 : 1.0;
     this.shardPool.step(
       simDt,
       this.cursorX,
       this.cursorY,
-      this.getEffectiveVacuumRadius(),
+      this.getEffectiveVacuumRadius() * vacuumMult,
       this.shardStepResult
     );
     if (this.shardStepResult.collectedValue > 0) {
@@ -3114,6 +3146,8 @@ export class SignalBreacherEngine {
     const ocCd = this.getEffectiveOverclockCooldown();
     this.renderFrame.overclockReadyRatio =
       ocCd > 0 ? Math.max(0, 1 - this.overclockCooldownRemaining / ocCd) : 1;
+    this.renderFrame.overclockHoldChargeRatio = Math.min(1, this.overclockHoldSec / 0.28);
+    this.renderFrame.overclockHoldActive = this.overclockHoldActive;
 
     this.renderFrame.coreIntegrity = this.coreIntegrity;
     this.renderFrame.maxCoreIntegrity = this.maxCoreIntegrity;
@@ -3191,6 +3225,8 @@ export class SignalBreacherEngine {
       overclockCooldownSec: ocCd,
       overclockReadyRatio:
         ocCd > 0 ? Math.max(0, 1 - this.overclockCooldownRemaining / ocCd) : 1,
+      overclockHoldChargeRatio: Math.min(1, this.overclockHoldSec / 0.28),
+      overclockHoldActive: this.overclockHoldActive,
       activeAttacks: this.activeAttacks.map((a) => ({
         ...a,
         modifiers: [...a.modifiers],
