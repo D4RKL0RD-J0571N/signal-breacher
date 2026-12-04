@@ -3,7 +3,7 @@
 ## Recommended itch.io Project Settings
 - **Title:** Signal Breacher
 - **Kind of project:** HTML5
-- **Upload file:** `release/Signal-Breacher-v1.0.0-Itchio.zip` (generated via `npm run package:itch`; `index.html` and `./assets/` live directly at zip root)
+- **Upload file:** `release/Signal-Breacher-v1.1.0-Itchio.zip` (generated via `npm run package:itch`; `index.html` and `./assets/` live directly at zip root)
 - **Embed options:**
   - **Viewport dimensions:** `1280 × 720`
   - **Automatically start on page load:** Optional (Title Screen loads cleanly in `<1s`)

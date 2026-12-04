@@ -160,7 +160,7 @@ Tagged releases (`v*`) build and publish **Web bundles** and the **Android APK**
 
 ```bash
 sha256sum -c SHA256SUMS.txt                                         # macOS / Linux
-Get-FileHash .\Signal-Breacher-v1.0.0-Android-debug.apk -Algorithm SHA256  # Windows PowerShell
+Get-FileHash .\Signal-Breacher-v1.1.0-Android-debug.apk -Algorithm SHA256  # Windows PowerShell
 ```
 
 ---
