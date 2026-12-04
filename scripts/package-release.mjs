@@ -55,7 +55,7 @@ function writePortableLaunchers(portableDir, version) {
     'echo Keep this window open while playing. Press Ctrl+C or close window to stop.',
     'powershell -NoProfile -ExecutionPolicy Bypass -Command ^',
     '"$root = (Resolve-Path \'.\\dist\').Path; ^',
-    '$mime = @{ \'.html\'=\'text/html; charset=utf-8\'; \'.js\'=\'application/javascript; charset=utf-8\'; \'.css\'=\'text/css; charset=utf-8\'; \'.png\'=\'image/png\'; \'.jpg\'=\'image/jpeg\'; \'.svg\'=\'image/svg+xml\'; \'.json\'=\'application/json\'; \'.ico\'=\'image/x-icon\'; \'.woff2\'=\'font/woff2\' }; ^',
+    '$mime = @{ \'.html\'=\'text/html; charset=utf-8\'; \'.js\'=\'application/javascript; charset=utf-8\'; \'.css\'=\'text/css; charset=utf-8\'; \'.png\'=\'image/png\'; \'.jpg\'=\'image/jpeg\'; \'.svg\'=\'image/svg+xml\'; \'.json\'=\'application/json\'; \'.mp3\'=\'audio/mpeg\'; \'.ogg\'=\'audio/ogg\'; \'.wav\'=\'audio/wav\'; \'.ico\'=\'image/x-icon\'; \'.woff2\'=\'font/woff2\' }; ^',
     '$l = [System.Net.HttpListener]::new(); $l.Prefixes.Add(\'http://127.0.0.1:4173/\'); $l.Start(); ^',
     'Start-Process \'http://127.0.0.1:4173/\'; ^',
     'try { while ($l.IsListening) { $ctx = $l.GetContext(); $rel = $ctx.Request.Url.AbsolutePath.TrimStart(\'/\'); if (-not $rel) { $rel = \'index.html\' }; $fp = Join-Path $root ($rel -replace \'/\', \'\\\'); if (-not (Test-Path $fp -PathType Leaf)) { $fp = Join-Path $root \'index.html\' }; $ext = [System.IO.Path]::GetExtension($fp).ToLowerInvariant(); $ctx.Response.ContentType = if ($mime.ContainsKey($ext)) { $mime[$ext] } else { \'application/octet-stream\' }; $bytes = [System.IO.File]::ReadAllBytes($fp); $ctx.Response.ContentLength64 = $bytes.Length; $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length); $ctx.Response.Close(); } } finally { $l.Stop() }"',
@@ -122,6 +122,26 @@ function packageItchArchive(distDir, releaseDir, version) {
   return { zipName, sha256 };
 }
 
+/** Clears a directory safely even if Windows Explorer holds an open handle on the folder itself. */
+function emptyDirectory(dirPath) {
+  if (!fs.existsSync(dirPath)) {
+    fs.mkdirSync(dirPath, { recursive: true });
+    return;
+  }
+  try {
+    fs.rmSync(dirPath, { recursive: true, force: true, maxRetries: 4 });
+    fs.mkdirSync(dirPath, { recursive: true });
+  } catch (err) {
+    if (err && (err.code === 'EBUSY' || err.code === 'EPERM')) {
+      for (const entry of fs.readdirSync(dirPath)) {
+        fs.rmSync(path.join(dirPath, entry), { recursive: true, force: true, maxRetries: 4 });
+      }
+      return;
+    }
+    throw err;
+  }
+}
+
 /** Packages standalone unpacked portable folder + zip (`release/Signal-Breacher-v<ver>-Portable*`). */
 function packagePortableBundle(distDir, releaseDir, version) {
   const portableName = `Signal-Breacher-v${version}-Portable`;
@@ -129,9 +149,8 @@ function packagePortableBundle(distDir, releaseDir, version) {
   const zipName = `${portableName}.zip`;
   const zipPath = path.join(releaseDir, zipName);
 
-  fs.rmSync(portableDir, { recursive: true, force: true });
-  fs.mkdirSync(portableDir, { recursive: true });
-  fs.cpSync(distDir, path.join(portableDir, 'dist'), { recursive: true });
+  emptyDirectory(portableDir);
+  fs.cpSync(distDir, path.join(portableDir, 'dist'), { recursive: true, force: true });
   copyReleaseDocs(portableDir);
   writePortableLaunchers(portableDir, version);
 

@@ -86,6 +86,11 @@ export type SignalAudioEvent =
   | { type: 'fusion' }
   | { type: 'elite_spawn' }
   | { type: 'boss_phase' }
+  | { type: 'extraction_open' }
+  | { type: 'rail_dart_shot' }
+  | { type: 'cryo_shatter' }
+  | { type: 'arc_zap' }
+  | { type: 'null_mine_detonate' }
   | { type: 'victory' }
   | { type: 'defeat' }
   | { type: 'comms_blip' }
@@ -1541,6 +1546,7 @@ export class SignalBreacherEngine {
       this.addTrauma(0.32);
       this.elitesDefeatedThisRun += 1;
       this.extractionWindowSec = 14;
+      this.pushAudioEvent({ type: 'extraction_open' });
       this.spawnFloatingText(node.x, node.y - 26, 'EXTRACTION OPEN (14s)', '#34D399');
     }
 
@@ -1890,6 +1896,7 @@ export class SignalBreacherEngine {
           const t = this.nodes[seedIdx];
           const [r, g, b] = hexToRgbTuple(atk.colorHex);
           this.spawnArc(this.cursorX, this.cursorY, t.x, t.y, r, g, b);
+          this.pushAudioEvent({ type: atk.payload === 'freeze' ? 'cryo_shatter' : 'arc_zap' });
           this.applyDamageToNode(seedIdx, atk.damage, {
             payload: atk.payload,
             isPulseOrChain: true,
@@ -1912,6 +1919,7 @@ export class SignalBreacherEngine {
         this.spawnShockwave(this.cursorX, this.cursorY, 12, effR, 3.6, 0.26, r, g, b);
         this.interceptEnemyBoltsInCircle(this.cursorX, this.cursorY, effR);
         const isSingularity = atk.fusionRecipeId === 'evo_singularity_virus';
+        this.pushAudioEvent({ type: atk.payload === 'freeze' ? 'cryo_shatter' : 'pulse_tick', pitchStep: this.combo });
         for (let i = 0; i < MAX_NODES; i++) {
           const node = this.nodes[i];
           if (!node.active || node.dissolving) continue;
@@ -1954,6 +1962,7 @@ export class SignalBreacherEngine {
         const spread = count > 1 ? 0.22 : 0;
         const pierce = ignoreArmor ? 2 : 0;
         const rico = atk.modifiers.includes('mod_ricochet') ? 2 : 0;
+        this.pushAudioEvent({ type: atk.payload === 'freeze' ? 'cryo_shatter' : 'rail_dart_shot' });
         for (let p = 0; p < count; p++) {
           const offset = count === 1 ? 0 : (p - (count - 1) * 0.5) * spread;
           const ang = baseAngle + offset;
@@ -2100,6 +2109,7 @@ export class SignalBreacherEngine {
           }
         }
         if (triggered) {
+          this.pushAudioEvent({ type: 'null_mine_detonate' });
           this.spawnShockwave(p.x, p.y, 10, p.radius, 3.5, 0.25, p.r, p.g, p.b);
           this.interceptEnemyBoltsInCircle(p.x, p.y, p.radius);
           for (let nIdx = 0; nIdx < MAX_NODES; nIdx++) {

@@ -11,7 +11,7 @@
 [![React 19](https://img.shields.io/badge/React-19-22D3EE?style=for-the-badge&logo=react&logoColor=white)](https://react.dev/)
 [![TypeScript 5.7](https://img.shields.io/badge/TypeScript-5.7_Strict-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![WebGL2](https://img.shields.io/badge/WebGL2-GLSL_ES_3.00_SDF-0EA5E9?style=for-the-badge&logo=webgl&logoColor=white)](#system-architecture)
-[![Tests](https://img.shields.io/badge/Tests-25%2F25_node%3Atest-10B981?style=for-the-badge&logo=node.js&logoColor=white)](#verification--quality)
+[![Tests](https://img.shields.io/badge/Tests-26%2F26_node%3Atest-10B981?style=for-the-badge&logo=node.js&logoColor=white)](#verification--quality)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
 
 </div>
@@ -35,7 +35,7 @@ Under the hood, Signal Breacher runs a **dual visual pipeline** that lets player
 | **Dual Art & Orbital Decorations** | Toggle instantaneously between the **37-slot NanoBanana Sprite Pack** (`public/assets/nanobanana/*.png`) and procedural **GLSL ES 3.00 Instanced SDF Shaders** (`<= 3` GPU draw calls), enriched with layered orbital props (`Relay Pylons`, `Nav Beacons`, `Hull Debris`, `Nebula Wisps`) supporting `below_grid`/`above_grid` placement and `SPR`/`SDF` parity. |
 | **4-Tab In-Game Studio & Themes** | Live in-game editor uniting **Assets (`37` bespoke PNG slots, `0` placeholders)**, **Decorations** (live click-to-place stage cursor & transform sliders), **Shaders & Themes** (4 CV-calibrated color themes: `Command Carbon`, `Orbital Aerospace`, `Red Alert Reactor`, `Phosphor Terminal` + 4 GLSL presets & custom uniforms), **Audio & Sandbox** (3 procedural music styles, mood previews, combat FX triggers), and unified **Mod Pack v2** JSON export/import. |
 | **4 Asymmetric Operators & 20-Node Lattice** | Play as **VEX**, **KARA**, **ZERO**, or **BASTION** — each with distinct build rules and drawbacks — paired with a persistent **20-node Radial Research Lattice** (`1.45^L` cost scaling) and **Discovery Codex**. |
-| **Zero-GC Engine, Effects, Music & Cloud v2** | Deterministic 32-bit LCG PRNG, **240-slot Shard Pool** + **256-slot GPU Particle Pool**, `35ms` chromatic SFX + 3-style reactive `MusicEngine` (`Cyber Synthwave`, `Retro Arcade`, `Deep Ambient`), `~16 Hz` throttled React HUD updates, `25/25` `node:test` specs, and **FNV-1a checksummed** Cloud Save v2. |
+| **Zero-GC Engine, Effects, OST & Cloud v2** | Deterministic 32-bit LCG PRNG, **240-slot Shard Pool** + **256-slot GPU Particle Pool**, `35ms` chromatic SFX + **10-track Music Flow OST / 20 sliced Stingers & SFX** (`AudioAssetBank` + 3-style procedural Web Audio fallback + **Credits 10-Track OST Player**), `~16 Hz` throttled React HUD, `26/26` `node:test` specs, and **FNV-1a checksummed** Cloud Save v2. |
 
 ---
 
@@ -171,13 +171,13 @@ npm run dev
 
 Every push and pull request to `main` runs automated verification via [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 - **`tsc --noEmit`**: Zero TypeScript errors under strict mode.
-- **`25/25` Deterministic Unit Tests** across `6` test suites:
+- **`26/26` Deterministic Unit Tests** across `6` test suites:
   - [`src/domain/breachDomain.test.ts`](src/domain/breachDomain.test.ts) — 20-node DAG integrity, `1.45^L` cost scaling, XP & fusion validation
   - [`src/domain/storyAndSwarm.test.ts`](src/domain/storyAndSwarm.test.ts) — Sector 1–6 Story Beats, pause gate, Galaga wave transitions, Void Bolt interception
   - [`src/engine/signalBreacherEngine.test.ts`](src/engine/signalBreacherEngine.test.ts) — 240-slot 0-GC pool reuse, seeded LCG determinism, status effects, defeat/victory resolution, mid-run fusion
   - [`src/persistence/persistence.test.ts`](src/persistence/persistence.test.ts) — Strict `16:9` aspect containment, `v1 -> v2` 100% shard refund migration, FNV-1a checksum round-trip & tamper rejection, 8 achievements
   - [`src/assets/assetPackRegistry.test.ts`](src/assets/assetPackRegistry.test.ts) — Complete 37-slot entity/operator/arsenal/decoration coverage and JSON manifest import/export validation
-  - [`src/utils/foundationAndEditor.test.ts`](src/utils/foundationAndEditor.test.ts) — Math/angle wrap/PRNG helpers, EN/ES/FR/DE i18n parity, 256-slot `EffectsManager`, Shader presets, Decorations & Mod Pack v2/v1 codec, Escort Drone orientation AI, CV `ThemeRegistry` & color separation checks
+  - [`src/utils/foundationAndEditor.test.ts`](src/utils/foundationAndEditor.test.ts) — Math/angle wrap/PRNG helpers, EN/ES/FR/DE i18n parity, 256-slot `EffectsManager`, Shader presets, Decorations & Mod Pack v2/v1 codec, Escort Drone orientation AI, CV `ThemeRegistry` & color separation, Music Flow OST & SFX registry checks
 
 ---
 
@@ -217,14 +217,19 @@ signal-breacher/
 │       ├── screen-combat.png         # Active gameplay with NanoBanana sprites
 │       ├── screen-assets-replacer.png# 37-slot In-Game Studio Asset Replacer
 │       └── screen-research-codex.png # 20-node Radial Research Lattice
-├── public/assets/nanobanana/         # 37 pre-bundled PNG sprites, portraits, props & icons
+├── public/
+│   └── assets/
+│       ├── audio/                    # 10 mastered Music Flow OST songs, 6 stingers & 14 SFX clips
+│       └── nanobanana/               # 37 pre-bundled PNG sprites, portraits, props & icons
 ├── scripts/
 │   └── package-release.mjs           # Cross-platform zip packager & SHA-256 generator
 ├── src/
 │   ├── assets/                       # 37 AssetSlotDefs, manifest codec, SpriteAtlasLoader
 │   ├── audio/
-│   │   ├── musicEngine.ts            # 3-style procedural Web Audio soundtrack + dynamic moods
-│   │   └── synthAudio.ts             # Procedural Web Audio SFX synthesizer (35ms throttle)
+│   │   ├── audioAssetBank.ts         # Zero-GC Web Audio buffer decoder & round-robin SFX bank
+│   │   ├── musicEngine.ts            # Hybrid Music Flow OST streamer + 3-style procedural sequencer
+│   │   ├── ostRegistry.ts            # 10-track OST, stinger & round-robin SFX asset registry
+│   │   └── synthAudio.ts             # Sampled + procedural Web Audio SFX dispatcher (35ms gate)
 │   ├── decorations/                  # Orbital space prop registry & SPR/SDF renderer
 │   ├── domain/                       # RunPhase, 20-node Lattice, content, storyContent, swarmPatterns
 │   ├── editor/                       # 4-tab In-Game Studio (Assets, Decor, Shaders, Sandbox) + ModPack v2

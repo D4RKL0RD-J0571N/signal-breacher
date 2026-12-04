@@ -17,12 +17,14 @@ import {
   createDefaultShaderConfig,
   sanitizeShaderConfig,
 } from '../shaders/shaderConfig';
+import { sanitizeThemeId, THEME_DEFINITIONS, THEME_OPTIONS, getThemeDefinition } from '../themes/themeRegistry';
+import { sanitizeMusicStyle } from '../audio/musicEngine';
 import {
-  THEME_DEFINITIONS,
-  THEME_OPTIONS,
-  getThemeDefinition,
-  sanitizeThemeId,
-} from '../themes/themeRegistry';
+  AUDIO_SFX_URLS,
+  AUDIO_STINGER_URLS,
+  OST_TRACKS,
+  resolveOstTrackForMood,
+} from '../audio/ostRegistry';
 import { hexToRgbTuple, rgbToRgbaCss } from './color';
 import { clamp, fitAspect16By9, lerp, lerpAngle, normalizeAngle } from './math';
 import { LcgPrng, stepLcg } from './prng';
@@ -214,4 +216,30 @@ test('CV ThemeRegistry prevents blue-slate surface bias and separates enemy colo
   const frame = engine.getRenderFrame();
   assert.ok(frame.nodes.r[sqIdx] > frame.nodes.b[sqIdx], 'Swarm square shifts warm crimson off cyan');
   assert.ok(frame.nodes.r[hxIdx] > frame.nodes.b[hxIdx], 'Armored hex shifts molten rust off indigo');
+});
+
+test('Music Flow OST registry, mood routing, and sliced SFX/stinger mapping work cleanly', () => {
+  assert.equal(OST_TRACKS.length, 10);
+  for (const track of OST_TRACKS) {
+    assert.ok(track.src.startsWith('./assets/audio/ost/'));
+  }
+
+  assert.equal(sanitizeMusicStyle('music_flow_ost'), 'music_flow_ost');
+  assert.equal(sanitizeMusicStyle('retro_arcade'), 'retro_arcade');
+  assert.equal(sanitizeMusicStyle('invalid_style'), 'music_flow_ost');
+
+  assert.equal(resolveOstTrackForMood('title').id, 'ost_01_title_carbon');
+  assert.equal(resolveOstTrackForMood('combat').id, 'ost_02_combat_pulse');
+  assert.equal(resolveOstTrackForMood('critical').id, 'ost_03_critical_alarm');
+  assert.equal(resolveOstTrackForMood('boss').id, 'ost_04_boss_sovereign');
+  assert.equal(resolveOstTrackForMood('credits').id, 'ost_10_sovereign_phase');
+  assert.equal(resolveOstTrackForMood('summary', 'VICTORY').id, 'ost_05_victory_theme');
+  assert.equal(resolveOstTrackForMood('summary', 'DEFEAT').id, 'ost_06_defeat_theme');
+  assert.equal(resolveOstTrackForMood('summary', 'EXTRACTION').id, 'ost_07_extraction_horizon');
+
+  assert.ok(AUDIO_STINGER_URLS.extraction_open.length >= 1);
+  assert.ok(AUDIO_SFX_URLS.rail_dart_shot.length >= 2);
+  assert.ok(AUDIO_SFX_URLS.cryo_shatter.length >= 2);
+  assert.ok(AUDIO_SFX_URLS.arc_zap.length >= 2);
+  assert.ok(AUDIO_SFX_URLS.null_mine_detonate.length >= 2);
 });

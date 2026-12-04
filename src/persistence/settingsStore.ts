@@ -91,7 +91,7 @@ export function createDefaultSettings(): GameSettings {
     masterVolume: 0.75,
     sfxVolume: 0.85,
     musicVolume: 0.55,
-    musicStyle: 'cyber_synthwave',
+    musicStyle: 'music_flow_ost',
     muted: false,
     screenShakePct: 100,
     showFloatingTexts: true,

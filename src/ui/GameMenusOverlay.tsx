@@ -6,6 +6,7 @@ import {
   type AssetSlotId,
 } from '../assets/assetPackRegistry';
 import type { MusicStyleId } from '../audio/musicEngine';
+import type { OstTrackDef, OstTrackId } from '../audio/ostRegistry';
 import { BreachStatDomain, type NodeArchetype } from '../domain/breachDomain';
 import {
   ATTACK_DEFINITIONS,
@@ -27,6 +28,7 @@ import {
   type SaveProfile,
 } from '../persistence/settingsStore';
 import { THEME_OPTIONS, type ThemeId } from '../themes/themeRegistry';
+import { OstJukeboxWidget } from './OstJukeboxWidget';
 import type { ShellMenuKind } from './TitleAndSummaryOverlays';
 
 interface GameMenusOverlayProps {
@@ -34,10 +36,17 @@ interface GameMenusOverlayProps {
   settings: GameSettings;
   keyBindings: KeyBindings;
   profileSnapshot: SaveProfile;
+  activeOstTrack: OstTrackDef;
+  isManualOst: boolean;
+  ostPaused: boolean;
   getSlotSrc: (slotId: AssetSlotId) => string | null;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onUpdateKeyBindings: (next: KeyBindings) => void;
+  onSelectOstTrack: (trackId: OstTrackId) => void;
+  onToggleOstPlayPause: () => void;
+  onStepOstTrack: (delta: -1 | 1) => void;
+  onResumeAutoMood: () => void;
   onResetSave: () => void;
   onImportProfile: (profile: SaveProfile) => void;
 }
@@ -57,10 +66,17 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
   settings,
   keyBindings,
   profileSnapshot,
+  activeOstTrack,
+  isManualOst,
+  ostPaused,
   getSlotSrc,
   onClose,
   onUpdateSettings,
   onUpdateKeyBindings,
+  onSelectOstTrack,
+  onToggleOstPlayPause,
+  onStepOstTrack,
+  onResumeAutoMood,
   onResetSave,
   onImportProfile,
 }) => {
@@ -107,6 +123,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
   };
 
   const musicStyleOptions: Array<{ id: MusicStyleId; label: string }> = [
+    { id: 'music_flow_ost', label: t('musicFlowOst') },
     { id: 'cyber_synthwave', label: t('musicCyberSynthwave') },
     { id: 'retro_arcade', label: t('musicRetroArcade') },
     { id: 'deep_ambient', label: t('musicDeepAmbient') },
@@ -778,12 +795,22 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                 <div className="text-[var(--sb-accent)] font-mono font-bold mb-1">SIGNAL BREACHER</div>
                 <p>
                   Arcade roguelite built on a pure TypeScript simulation, modular delivery/payload/modifier
-                  combat, irreversible attack fusion, 240-slot zero-GC shard vacuum, procedural Web Audio
-                  synth, and a 3-draw-call WebGL2 instanced SDF renderer.
+                  combat, irreversible attack fusion, 240-slot zero-GC shard vacuum, Music Flow OST + SFX
+                  soundbank with Web Audio fallback, and a 3-draw-call WebGL2 instanced SDF + 37-sprite renderer.
                 </p>
               </div>
+              <OstJukeboxWidget
+                activeTrack={activeOstTrack}
+                isManualSelection={isManualOst}
+                isPaused={ostPaused}
+                onSelectTrack={onSelectOstTrack}
+                onTogglePlayPause={onToggleOstPlayPause}
+                onStepTrack={onStepOstTrack}
+                onResumeAutoMood={onResumeAutoMood}
+              />
               <div className="p-3.5 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] font-mono text-[11px] space-y-1 text-[var(--sb-text-muted)]">
-                <div>Logical Arena: 1280 x 720 (16:9 Aspect Locked)</div>
+                <div>Soundtrack &amp; SFX: Original 10-Track Score &amp; Weapon FX created with Google Music Flow</div>
+                <div>Logical Arena: 1280 x 720 (16:9 Aspect Locked) · 4 CV-Calibrated UI/GLSL Themes</div>
                 <div>Loadout Rules: 4 Active / 2 Passive Slots · Curated + Generic Hybrid Fusions</div>
                 <div>Cloud Envelope: Schema v2 (with v1 Refund Migration) · AppID 2910410</div>
               </div>

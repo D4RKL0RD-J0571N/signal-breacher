@@ -8,6 +8,12 @@ import {
 } from '../assets/assetPackRegistry';
 import { SpriteAtlasLoader } from '../assets/spriteAtlasLoader';
 import { MusicEngine, type MusicMood } from '../audio/musicEngine';
+import {
+  getOstTrackDef,
+  OST_TRACKS,
+  resolveOstTrackForMood,
+  type OstTrackId,
+} from '../audio/ostRegistry';
 import { SynthAudio } from '../audio/synthAudio';
 import {
   DECORATION_KIND_META,
@@ -89,6 +95,8 @@ export const SignalBreacherApp: React.FC = () => {
   const [fusionLabOpen, setFusionLabOpen] = useState(false);
   const [activeMenu, setActiveMenu] = useState<ShellMenuKind | null>(null);
   const [studioOpen, setStudioOpen] = useState(false);
+  const [manualOstTrackId, setManualOstTrackId] = useState<OstTrackId | null>(null);
+  const [manualOstPaused, setManualOstPaused] = useState(false);
   const [placingDecorationKind, setPlacingDecorationKind] = useState<DecorationKind | null>(null);
   const [decorations, setDecorations] = useState<DecorationProp[]>(() => loadDecorations());
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -154,6 +162,10 @@ export const SignalBreacherApp: React.FC = () => {
   decorationsRef.current = decorations;
   const unlockedRef = useRef(unlockedAchievements);
   unlockedRef.current = unlockedAchievements;
+
+  useEffect(() => {
+    musicRef.current?.setManualOstTrack(manualOstTrackId, manualOstPaused);
+  }, [manualOstTrackId, manualOstPaused]);
 
   useEffect(() => {
     persistDecorations(decorations);
@@ -314,6 +326,7 @@ export const SignalBreacherApp: React.FC = () => {
       settingsRef.current.muted
     );
     music.setStyle(settingsRef.current.musicStyle);
+    music.setOnOstTrackEnded((nextId) => setManualOstTrackId(nextId));
     musicRef.current = music;
 
     // Support ?autostart=1 for automated testing (suppresses story beat unless ?story=1)
@@ -358,17 +371,22 @@ export const SignalBreacherApp: React.FC = () => {
       const storyActiveAfter = Boolean(engine.getPendingStoryBeat());
       const musicSnap = engine.getHudSnapshot();
       const autoMood: MusicMood =
-        phaseAfter === RunPhase.Title
-          ? 'title'
-          : phaseAfter === RunPhase.RunSummary || phaseAfter === RunPhase.UpgradeTree
-            ? 'summary'
-            : musicSnap.bossActive
-              ? 'boss'
-              : musicSnap.coreIntegrity <= musicSnap.maxCoreIntegrity * 0.3
-                ? 'critical'
-                : 'combat';
-      music.setMood(musicMoodPreviewRef.current ?? autoMood);
-      music.setPaused(pausedOrModal && !studioOpenRef.current);
+        activeMenuRef.current === 'credits'
+          ? 'credits'
+          : phaseAfter === RunPhase.Title
+            ? 'title'
+            : phaseAfter === RunPhase.RunSummary || phaseAfter === RunPhase.UpgradeTree
+              ? 'summary'
+              : musicSnap.bossActive
+                ? 'boss'
+                : musicSnap.coreIntegrity <= musicSnap.maxCoreIntegrity * 0.3
+                  ? 'critical'
+                  : 'combat';
+      music.setMood(
+        musicMoodPreviewRef.current ?? autoMood,
+        musicSnap.lastRunSummary?.outcome ?? null
+      );
+      music.setPaused(pausedOrModal && !studioOpenRef.current && activeMenuRef.current !== 'credits');
 
       if (phaseAfter !== lastPhase || storyActiveAfter !== lastStoryBeatActive) {
         lastPhase = phaseAfter;
@@ -434,6 +452,8 @@ export const SignalBreacherApp: React.FC = () => {
     audioRef.current?.unlock();
     musicRef.current?.unlock();
     musicMoodPreviewRef.current = null;
+    setManualOstTrackId(null);
+    setManualOstPaused(false);
     setIsPaused(false);
     setFusionLabOpen(false);
     setActiveMenu(null);
@@ -450,6 +470,8 @@ export const SignalBreacherApp: React.FC = () => {
     audioRef.current?.unlock();
     musicRef.current?.unlock();
     musicMoodPreviewRef.current = null;
+    setManualOstTrackId(null);
+    setManualOstPaused(false);
     setIsPaused(false);
     setFusionLabOpen(false);
     setActiveMenu(null);
@@ -714,6 +736,56 @@ export const SignalBreacherApp: React.FC = () => {
   const canOpenFusion =
     hud.phase === RunPhase.ActiveRun &&
     hud.activeAttacks.filter((a) => !a.isFused && a.level >= hud.minFusionLevel).length >= 2;
+
+  const computedAutoMood: MusicMood =
+    activeMenu === 'credits'
+      ? 'credits'
+      : hud.phase === RunPhase.Title
+        ? 'title'
+        : hud.phase === RunPhase.RunSummary || hud.phase === RunPhase.UpgradeTree
+          ? 'summary'
+          : hud.bossActive
+            ? 'boss'
+            : hud.coreIntegrity <= hud.maxCoreIntegrity * 0.3
+              ? 'critical'
+              : 'combat';
+  const activeOstTrack = manualOstTrackId
+    ? getOstTrackDef(manualOstTrackId)
+    : resolveOstTrackForMood(computedAutoMood, hud.lastRunSummary?.outcome ?? null);
+
+  const handleSelectOstTrack = (trackId: OstTrackId) => {
+    audioRef.current?.unlock();
+    musicRef.current?.unlock();
+    setManualOstTrackId(trackId);
+    setManualOstPaused(false);
+  };
+
+  const handleToggleOstPlayPause = () => {
+    audioRef.current?.unlock();
+    musicRef.current?.unlock();
+    if (!manualOstTrackId) {
+      setManualOstTrackId(activeOstTrack.id);
+      setManualOstPaused(true);
+    } else {
+      setManualOstPaused((p) => !p);
+    }
+  };
+
+  const handleStepOstTrack = (delta: -1 | 1) => {
+    audioRef.current?.unlock();
+    musicRef.current?.unlock();
+    const idx = OST_TRACKS.findIndex((t) => t.id === activeOstTrack.id);
+    const next = OST_TRACKS[(idx + delta + OST_TRACKS.length) % OST_TRACKS.length];
+    setManualOstTrackId(next.id);
+    setManualOstPaused(false);
+  };
+
+  const handleResumeAutoMood = () => {
+    audioRef.current?.unlock();
+    musicRef.current?.unlock();
+    setManualOstTrackId(null);
+    setManualOstPaused(false);
+  };
 
   return (
     <I18nProvider locale={settings.locale}>
@@ -1041,8 +1113,14 @@ export const SignalBreacherApp: React.FC = () => {
             }}
             onStartRun={startNewRun}
             onOpenUpgradeTree={openUpgradeTree}
-            onOpenMenu={(m) => setActiveMenu(m)}
+            onOpenMenu={(m) => {
+              audioRef.current?.unlock();
+              musicRef.current?.unlock();
+              setActiveMenu(m);
+            }}
             onOpenStudio={() => {
+              audioRef.current?.unlock();
+              musicRef.current?.unlock();
               setActiveMenu(null);
               setStudioOpen(true);
             }}
@@ -1124,8 +1202,14 @@ export const SignalBreacherApp: React.FC = () => {
           <PauseOverlay
             onResume={() => setIsPaused(false)}
             onRestart={startNewRun}
-            onOpenMenu={(m) => setActiveMenu(m)}
+            onOpenMenu={(m) => {
+              audioRef.current?.unlock();
+              musicRef.current?.unlock();
+              setActiveMenu(m);
+            }}
             onOpenStudio={() => {
+              audioRef.current?.unlock();
+              musicRef.current?.unlock();
               setActiveMenu(null);
               setStudioOpen(true);
             }}
@@ -1160,10 +1244,17 @@ export const SignalBreacherApp: React.FC = () => {
             settings={settings}
             keyBindings={keyBindings}
             profileSnapshot={buildCurrentProfile()}
+            activeOstTrack={activeOstTrack}
+            isManualOst={manualOstTrackId !== null}
+            ostPaused={manualOstPaused}
             getSlotSrc={getSlotSrc}
             onClose={() => setActiveMenu(null)}
             onUpdateSettings={(patch) => setSettings((s) => ({ ...s, ...patch }))}
             onUpdateKeyBindings={(next) => setKeyBindings(next)}
+            onSelectOstTrack={handleSelectOstTrack}
+            onToggleOstPlayPause={handleToggleOstPlayPause}
+            onStepOstTrack={handleStepOstTrack}
+            onResumeAutoMood={handleResumeAutoMood}
             onResetSave={handleResetSave}
             onImportProfile={handleImportProfile}
           />
@@ -1180,6 +1271,9 @@ export const SignalBreacherApp: React.FC = () => {
             musicStyle={settings.musicStyle}
             musicVolume={settings.musicVolume}
             isActiveRun={hud.phase === RunPhase.ActiveRun}
+            activeOstTrack={activeOstTrack}
+            isManualOst={manualOstTrackId !== null}
+            ostPaused={manualOstPaused}
             getSlotSrc={getSlotSrc}
             onChangeArtMode={(mode) => setSettings((s) => ({ ...s, artMode: mode }))}
             onChangeThemeId={(themeId) => setSettings((s) => ({ ...s, themeId }))}
@@ -1204,8 +1298,14 @@ export const SignalBreacherApp: React.FC = () => {
             onPreviewMood={(mood) => {
               audioRef.current?.unlock();
               musicRef.current?.unlock();
+              setManualOstTrackId(null);
+              setManualOstPaused(false);
               musicMoodPreviewRef.current = mood;
             }}
+            onSelectOstTrack={handleSelectOstTrack}
+            onToggleOstPlayPause={handleToggleOstPlayPause}
+            onStepOstTrack={handleStepOstTrack}
+            onResumeAutoMood={handleResumeAutoMood}
             onTriggerSandbox={(kind) => {
               audioRef.current?.unlock();
               engineRef.current.triggerSandboxEffect(kind);

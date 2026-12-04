@@ -93,6 +93,7 @@ export const DE_LOCALE: TranslationDictionary = {
   studioClickStageHint: 'Klicke auf die Arena zum Platzieren:',
   studioDonePlacing: 'Fertig',
 
+  musicFlowOst: 'Music Flow OST (10 Titel)',
   musicCyberSynthwave: 'Cyber Synthwave',
   musicRetroArcade: 'Retro Arcade',
   musicDeepAmbient: 'Deep Space Ambient',

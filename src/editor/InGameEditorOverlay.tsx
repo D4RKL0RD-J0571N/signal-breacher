@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { ArtRenderMode, AssetPackOverrides, AssetSlotId } from '../assets/assetPackRegistry';
 import type { MusicMood, MusicStyleId } from '../audio/musicEngine';
+import type { OstTrackDef, OstTrackId } from '../audio/ostRegistry';
 import type { DecorationKind, DecorationProp } from '../decorations/decorationRegistry';
 import { useI18n } from '../i18n/i18n';
 import type { ShaderConfig } from '../shaders/shaderConfig';
@@ -23,6 +24,9 @@ interface InGameEditorOverlayProps {
   musicStyle: MusicStyleId;
   musicVolume: number;
   isActiveRun: boolean;
+  activeOstTrack: OstTrackDef;
+  isManualOst: boolean;
+  ostPaused: boolean;
   getSlotSrc: (slotId: AssetSlotId) => string | null;
   onChangeThemeId: (id: ThemeId) => void;
   onChangeArtMode: (mode: ArtRenderMode) => void;
@@ -34,6 +38,10 @@ interface InGameEditorOverlayProps {
   onChangeMusicStyle: (style: MusicStyleId) => void;
   onChangeMusicVolume: (vol: number) => void;
   onPreviewMood: (mood: MusicMood) => void;
+  onSelectOstTrack: (trackId: OstTrackId) => void;
+  onToggleOstPlayPause: () => void;
+  onStepOstTrack: (delta: -1 | 1) => void;
+  onResumeAutoMood: () => void;
   onTriggerSandbox: (kind: 'shockwave' | 'shatter' | 'wing' | 'bolts') => void;
   onApplyImportedPack: (pack: Partial<StudioModPackV2>) => void;
   onClose: () => void;
@@ -49,6 +57,9 @@ export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
   musicStyle,
   musicVolume,
   isActiveRun,
+  activeOstTrack,
+  isManualOst,
+  ostPaused,
   getSlotSrc,
   onChangeThemeId,
   onChangeArtMode,
@@ -60,6 +71,10 @@ export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
   onChangeMusicStyle,
   onChangeMusicVolume,
   onPreviewMood,
+  onSelectOstTrack,
+  onToggleOstPlayPause,
+  onStepOstTrack,
+  onResumeAutoMood,
   onTriggerSandbox,
   onApplyImportedPack,
   onClose,
@@ -154,9 +169,16 @@ export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
               musicStyle={musicStyle}
               musicVolume={musicVolume}
               isActiveRun={isActiveRun}
+              activeOstTrack={activeOstTrack}
+              isManualOst={isManualOst}
+              ostPaused={ostPaused}
               onChangeMusicStyle={onChangeMusicStyle}
               onChangeMusicVolume={onChangeMusicVolume}
               onPreviewMood={onPreviewMood}
+              onSelectOstTrack={onSelectOstTrack}
+              onToggleOstPlayPause={onToggleOstPlayPause}
+              onStepOstTrack={onStepOstTrack}
+              onResumeAutoMood={onResumeAutoMood}
               onTriggerSandbox={onTriggerSandbox}
             />
           )}

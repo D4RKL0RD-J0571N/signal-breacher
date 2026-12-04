@@ -1,14 +1,23 @@
 import React from 'react';
 import type { MusicMood, MusicStyleId } from '../audio/musicEngine';
+import type { OstTrackDef, OstTrackId } from '../audio/ostRegistry';
 import { useI18n } from '../i18n/i18n';
+import { OstJukeboxWidget } from '../ui/OstJukeboxWidget';
 
 interface SandboxAudioTabProps {
   musicStyle: MusicStyleId;
   musicVolume: number;
   isActiveRun: boolean;
+  activeOstTrack: OstTrackDef;
+  isManualOst: boolean;
+  ostPaused: boolean;
   onChangeMusicStyle: (style: MusicStyleId) => void;
   onChangeMusicVolume: (vol: number) => void;
   onPreviewMood: (mood: MusicMood) => void;
+  onSelectOstTrack: (trackId: OstTrackId) => void;
+  onToggleOstPlayPause: () => void;
+  onStepOstTrack: (delta: -1 | 1) => void;
+  onResumeAutoMood: () => void;
   onTriggerSandbox: (kind: 'shockwave' | 'shatter' | 'wing' | 'bolts') => void;
 }
 
@@ -16,20 +25,28 @@ export const SandboxAudioTab: React.FC<SandboxAudioTabProps> = ({
   musicStyle,
   musicVolume,
   isActiveRun,
+  activeOstTrack,
+  isManualOst,
+  ostPaused,
   onChangeMusicStyle,
   onChangeMusicVolume,
   onPreviewMood,
+  onSelectOstTrack,
+  onToggleOstPlayPause,
+  onStepOstTrack,
+  onResumeAutoMood,
   onTriggerSandbox,
 }) => {
   const { t } = useI18n();
 
   const styles: ReadonlyArray<{ id: MusicStyleId; label: string }> = [
+    { id: 'music_flow_ost', label: t('musicFlowOst') },
     { id: 'cyber_synthwave', label: t('musicCyberSynthwave') },
     { id: 'retro_arcade', label: t('musicRetroArcade') },
     { id: 'deep_ambient', label: t('musicDeepAmbient') },
   ];
 
-  const moods: readonly MusicMood[] = ['title', 'combat', 'boss', 'critical'];
+  const moods: readonly MusicMood[] = ['title', 'combat', 'boss', 'critical', 'credits'];
 
   return (
     <div className="space-y-4">
@@ -37,7 +54,7 @@ export const SandboxAudioTab: React.FC<SandboxAudioTabProps> = ({
         <div className="font-mono text-[11px] font-bold text-[var(--sb-accent)] uppercase tracking-wider">
           {t('settingsMusicStyle')}
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {styles.map((s) => (
             <button
               key={s.id}
@@ -87,6 +104,17 @@ export const SandboxAudioTab: React.FC<SandboxAudioTabProps> = ({
           ))}
         </div>
       </div>
+
+      <OstJukeboxWidget
+        activeTrack={activeOstTrack}
+        isManualSelection={isManualOst}
+        isPaused={ostPaused}
+        compact
+        onSelectTrack={onSelectOstTrack}
+        onTogglePlayPause={onToggleOstPlayPause}
+        onStepTrack={onStepOstTrack}
+        onResumeAutoMood={onResumeAutoMood}
+      />
 
       <div className="p-3 rounded-lg border border-purple-500/30 bg-[var(--sb-surface-alt)] space-y-2.5">
         <div className="font-mono text-[11px] font-bold text-purple-300 uppercase tracking-wider">

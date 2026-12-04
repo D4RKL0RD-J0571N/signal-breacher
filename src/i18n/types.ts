@@ -104,6 +104,7 @@ export interface TranslationDictionary {
   studioDonePlacing: string;
 
   // Music Style Names
+  musicFlowOst: string;
   musicCyberSynthwave: string;
   musicRetroArcade: string;
   musicDeepAmbient: string;

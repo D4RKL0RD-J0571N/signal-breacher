@@ -18,7 +18,7 @@ Themes (`src/themes/`)       --> CV-calibrated 4-theme registry (--sb-* tokens, 
 Decorations (`src/decorations/`) --> Orbital station props with SPR/SDF fallback & layer ordering
 Assets (`src/assets/`)       --> 37-slot asset registry, manifest codec, SpriteAtlasLoader
 Renderer (`src/renderer/`)   --> GLSL ES 3.00 WebGL2 instanced SDFs (512 FX slots) + Canvas 2D overlay
-Audio (`src/audio/`)         --> Procedural Web Audio SFX (35ms gate) + 3-style reactive MusicEngine
+Audio (`src/audio/`)         --> Music Flow 10-track OST streamer, AudioAssetBank SFX/stingers & synth fallback
 I18n (`src/i18n/`)           --> Type-safe EN/ES/FR/DE UI & Story Beat localization
 Persistence (`src/persistence/`) --> Settings, shader/music prefs, v1->v2 migration, FNV-1a Cloud Save v2
 Editor (`src/editor/`)       --> 4-tab In-Game Studio (Assets, Decor, Shaders, Sandbox) + ModPack v2
@@ -70,7 +70,7 @@ UI (`src/ui/`)               --> Throttled (~16 Hz) React 19 HUD, modals & live 
 
 - **`assetPackRegistry.ts`**: Declares `37` strongly typed `AssetSlotId` definitions with relative `./assets/nanobanana/...` paths (normalizing legacy `/assets/` manifests) grouped across `Core & Arena` (7), `Threats & Boss` (8), `Operators` (5), `Arsenal & Evolutions` (13), and `Decorations` (4).
 - **`InGameEditorOverlay` (`src/editor/`)**: 4-tab studio combining **Assets**, **Decorations** (live click-to-place stage targeting + scale/rotation/layer controls), **Shaders & FX** (4 GLSL presets + live uniform sliders), and **Audio & Sandbox** (soundtrack style switcher, mood tester, and VFX/squad test triggers), backed by `modPackCodec.ts` (`version: 2` Mod Pack JSON export/import with `v1` manifest compatibility).
-- **`MusicEngine` (`src/audio/musicEngine.ts`)**: Zero-dependency Web Audio procedural soundtrack generator offering **Cyber Synthwave**, **Retro Arcade**, and **Deep Ambient** styles that adapt live across `title`, `combat`, `boss`, `critical`, and `summary` moods with pause attenuation.
+- **`MusicEngine` (`src/audio/musicEngine.ts`) & `AudioAssetBank` (`src/audio/audioAssetBank.ts`)**: Streams the **10-track Music Flow Original Soundtrack** (`public/assets/audio/ost/*.mp3`) dynamically by mood (`title`, `combat`, `boss`, `critical`, `summary` by outcome, and `credits`) or via the manual **10-Track OST Jukebox** in Credits & Studio, alongside 20 decoded low-latency weapon/event buffers (`stingers/*.mp3`, `sfx/*.mp3`) with seamless procedural Web Audio synthesis fallback (`Cyber Synthwave`, `Retro Arcade`, `Deep Ambient`).
 
 ---
 
