@@ -8,6 +8,7 @@ import {
   type AssetPackOverrides,
   type AssetSlotId,
 } from '../assets/assetPackRegistry';
+import { sharedWeaponComposer } from '../assets/layeredWeaponComposer';
 import { SpriteAtlasLoader } from '../assets/spriteAtlasLoader';
 import { MusicEngine, type MusicMood } from '../audio/musicEngine';
 import {
@@ -23,11 +24,13 @@ import {
   type DecorationProp,
 } from '../decorations/decorationRegistry';
 import { RunPhase } from '../domain/breachDomain';
+import { ATTACK_DEFINITIONS, FUSION_RECIPES } from '../domain/rogueliteContent';
 import { InGameEditorOverlay } from '../editor/InGameEditorOverlay';
 import { loadDecorations, persistDecorations } from '../editor/modPackCodec';
 import {
   SignalBreacherEngine,
   type HudSnapshot,
+  type MoodTelemetry,
   type SignalAudioEvent,
 } from '../engine/signalBreacherEngine';
 import { I18nProvider, translate } from '../i18n/i18n';
@@ -38,10 +41,18 @@ import {
   type AchievementDef,
 } from '../persistence/cloudSaveBridge';
 import {
+  createDefaultRunConfig,
+  loadRunCustomizationConfig,
+  persistRunCustomizationConfig,
+  sanitizeRunConfig,
+  type RunCustomizationConfig,
+} from '../persistence/runConfigStore';
+import {
   clearSaveProfile,
   fitAspect16By9,
   loadSaveProfile,
   persistSaveProfile,
+  resolveTargetRenderDpr,
   type GameSettings,
   type KeyBindings,
   type SaveProfile,
@@ -49,6 +60,7 @@ import {
 import { CanvasOverlayRenderer } from '../renderer/canvasOverlayRenderer';
 import { ARENA_HEIGHT, ARENA_WIDTH } from '../renderer/rendererTypes';
 import { WebGL2InstancedSignalRenderer } from '../renderer/webgl2SignalRenderer';
+import { FreeRoamCustomizerModal } from './FreeRoamCustomizerModal';
 import { GameMenusOverlay } from './GameMenusOverlay';
 import { applyThemeToDocument, getThemeDefinition } from '../themes/themeRegistry';
 import { RadialUpgradeTreePanel } from './RadialUpgradeTreePanel';
@@ -95,6 +107,10 @@ export const SignalBreacherApp: React.FC = () => {
   const [unlockedAchievements, setUnlockedAchievements] = useState<string[]>(
     () => initialProfileRef.current.unlockedAchievements
   );
+  const [runConfig, setRunConfig] = useState<RunCustomizationConfig>(() =>
+    loadRunCustomizationConfig()
+  );
+  const [customizerOpen, setCustomizerOpen] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [fusionLabOpen, setFusionLabOpen] = useState(false);
   const [activeMenu, setActiveMenu] = useState<ShellMenuKind | null>(null);
@@ -168,6 +184,22 @@ export const SignalBreacherApp: React.FC = () => {
   decorationsRef.current = decorations;
   const unlockedRef = useRef(unlockedAchievements);
   unlockedRef.current = unlockedAchievements;
+  const customizerOpenRef = useRef(customizerOpen);
+  customizerOpenRef.current = customizerOpen;
+  const runConfigRef = useRef(runConfig);
+  runConfigRef.current = runConfig;
+  const webglRef = useRef<WebGL2InstancedSignalRenderer | null>(null);
+  const overlayRendererRef = useRef<CanvasOverlayRenderer | null>(null);
+
+  const updateRunConfig = useCallback((patch: Partial<RunCustomizationConfig>) => {
+    setRunConfig((prev) => sanitizeRunConfig({ ...prev, ...patch }));
+  }, []);
+
+  useEffect(() => {
+    engineRef.current.setRunCustomizationConfig(runConfig);
+    persistRunCustomizationConfig(runConfig);
+    setHud(engineRef.current.getHudSnapshot());
+  }, [runConfig]);
 
   useEffect(() => {
     musicRef.current?.setManualOstTrack(manualOstTrackId, manualOstPaused);
@@ -243,6 +275,18 @@ export const SignalBreacherApp: React.FC = () => {
     );
     engineRef.current.setStoryBeatsEnabled(!settings.skipStoryBeats);
     engineRef.current.setLocale(settings.locale);
+    const compactOrTouch =
+      window.innerWidth < 920 ||
+      window.innerHeight < 520 ||
+      (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) ||
+      (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
+    const nextDpr = resolveTargetRenderDpr(
+      settings.renderQuality,
+      webglRef.current?.isSoftwareRenderer ?? false,
+      compactOrTouch
+    );
+    webglRef.current?.setDpr(nextDpr);
+    overlayRendererRef.current?.setDpr(nextDpr);
     setHud(engineRef.current.getHudSnapshot());
     audioRef.current?.setLevels(settings.masterVolume, settings.sfxVolume, settings.muted);
     musicRef.current?.setLevels(settings.masterVolume, settings.musicVolume, settings.muted);
@@ -294,6 +338,10 @@ export const SignalBreacherApp: React.FC = () => {
     try {
       handlePromise = CapacitorApp.addListener('backButton', () => {
         if (disposed) return;
+        if (customizerOpenRef.current) {
+          setCustomizerOpen(false);
+          return;
+        }
         if (studioOpenRef.current) {
           setStudioOpen(false);
           return;
@@ -361,12 +409,23 @@ export const SignalBreacherApp: React.FC = () => {
     applyThemeToDocument(getThemeDefinition(settingsRef.current.themeId));
 
     const webgl = WebGL2InstancedSignalRenderer.tryCreate(glCanvas);
+    webglRef.current = webgl;
     setRendererMode(webgl ? 'webgl2' : '2d-fallback');
 
-    const overlayDpr = webgl
-      ? webgl.effectiveDpr
-      : Math.min(2, window.devicePixelRatio || 1);
-    const overlayRenderer = new CanvasOverlayRenderer(overlayDpr);
+    const compactOrTouch =
+      window.innerWidth < 920 ||
+      window.innerHeight < 520 ||
+      (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) ||
+      (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
+    const targetDpr = resolveTargetRenderDpr(
+      settingsRef.current.renderQuality,
+      webgl?.isSoftwareRenderer ?? false,
+      compactOrTouch
+    );
+    webgl?.setDpr(targetDpr);
+    if (webgl) webgl.syncCanvasBackingSize(glCanvas);
+    const overlayRenderer = new CanvasOverlayRenderer(targetDpr);
+    overlayRendererRef.current = overlayRenderer;
     overlayRenderer.syncCanvasBackingSize(overlayCanvas);
     const overlayCtx = overlayCanvas.getContext('2d');
 
@@ -396,6 +455,12 @@ export const SignalBreacherApp: React.FC = () => {
     }
 
     const audioEventsBuf: SignalAudioEvent[] = [];
+    const moodBuf: MoodTelemetry = {
+      phase: engine.getPhase(),
+      bossActive: false,
+      coreRatio: 1,
+      lastOutcome: null,
+    };
     let rafId = 0;
     let lastTs = performance.now();
     let lastHudPushTs = lastTs;
@@ -414,6 +479,7 @@ export const SignalBreacherApp: React.FC = () => {
         activeMenuRef.current !== null ||
         fusionOpenRef.current ||
         studioOpenRef.current ||
+        customizerOpenRef.current ||
         placingDecorationKindRef.current !== null;
       const phaseBefore = engine.getPhase();
 
@@ -441,7 +507,7 @@ export const SignalBreacherApp: React.FC = () => {
 
       const phaseAfter = engine.getPhase();
       const storyActiveAfter = Boolean(engine.getPendingStoryBeat());
-      const musicSnap = engine.getHudSnapshot();
+      engine.peekMoodTelemetry(moodBuf);
       const autoMood: MusicMood =
         activeMenuRef.current === 'credits'
           ? 'credits'
@@ -449,28 +515,25 @@ export const SignalBreacherApp: React.FC = () => {
             ? 'title'
             : phaseAfter === RunPhase.RunSummary || phaseAfter === RunPhase.UpgradeTree
               ? 'summary'
-              : musicSnap.bossActive
+              : moodBuf.bossActive
                 ? 'boss'
-                : musicSnap.coreIntegrity <= musicSnap.maxCoreIntegrity * 0.3
+                : moodBuf.coreRatio <= 0.3
                   ? 'critical'
                   : 'combat';
-      music.setMood(
-        musicMoodPreviewRef.current ?? autoMood,
-        musicSnap.lastRunSummary?.outcome ?? null
-      );
+      music.setMood(musicMoodPreviewRef.current ?? autoMood, moodBuf.lastOutcome);
       music.setPaused(pausedOrModal && !studioOpenRef.current && activeMenuRef.current !== 'credits');
 
       if (phaseAfter !== lastPhase || storyActiveAfter !== lastStoryBeatActive) {
         lastPhase = phaseAfter;
         lastStoryBeatActive = storyActiveAfter;
         setFusionLabOpen(false);
-        setHud(musicSnap);
+        setHud(engine.getHudSnapshot());
         lastHudPushTs = now;
         if (phaseAfter === RunPhase.RunSummary) {
           syncAchievementsAndSave();
         }
-      } else if (now - lastHudPushTs >= 60) {
-        setHud(musicSnap);
+      } else if (now - lastHudPushTs >= 100) {
+        setHud(engine.getHudSnapshot());
         lastHudPushTs = now;
       }
 
@@ -512,6 +575,8 @@ export const SignalBreacherApp: React.FC = () => {
     rafId = window.requestAnimationFrame(tick);
     return () => {
       window.cancelAnimationFrame(rafId);
+      webglRef.current = null;
+      overlayRendererRef.current = null;
       webgl?.destroy();
       audio.destroy();
       music.destroy();
@@ -530,9 +595,11 @@ export const SignalBreacherApp: React.FC = () => {
     setFusionLabOpen(false);
     setActiveMenu(null);
     setStudioOpen(false);
+    setCustomizerOpen(false);
     setPlacingDecorationKind(null);
     engineRef.current.setStoryBeatsEnabled(!settingsRef.current.skipStoryBeats);
     engineRef.current.setLocale(settingsRef.current.locale);
+    engineRef.current.setRunCustomizationConfig(runConfigRef.current);
     engineRef.current.startRun();
     setHud(engineRef.current.getHudSnapshot());
     syncAchievementsAndSave();
@@ -854,7 +921,9 @@ export const SignalBreacherApp: React.FC = () => {
     hud.phase === RunPhase.ActiveRun && hud.coreIntegrity <= hud.maxCoreIntegrity * 0.3;
   const canOpenFusion =
     hud.phase === RunPhase.ActiveRun &&
-    hud.activeAttacks.filter((a) => !a.isFused && a.level >= hud.minFusionLevel).length >= 2;
+    hud.activeAttacks.filter(
+      (a) => (hud.allowFusedReFusion || !a.isFused) && a.level >= hud.minFusionLevel
+    ).length >= 2;
 
   const computedAutoMood: MusicMood =
     activeMenu === 'credits'
@@ -915,6 +984,7 @@ export const SignalBreacherApp: React.FC = () => {
     activeMenu === null &&
     !fusionLabOpen &&
     !studioOpen &&
+    !customizerOpen &&
     hud.pendingChoice === null &&
     hud.pendingReplacementOffer === null &&
     hud.pendingStoryBeat === null;
@@ -968,8 +1038,17 @@ export const SignalBreacherApp: React.FC = () => {
                     data-testid="hud-stage-badge"
                     className="px-2 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/92 text-[var(--sb-text)] tabular-nums"
                   >
-                    S{hud.stageNumber}/6 · L{hud.runLevel}
+                    S{hud.stageNumber}
+                    {hud.gameMode === 'free_roam' ? '∞' : '/6'} · L{hud.runLevel}
                   </div>
+                  {hud.companion && !compactHud && (
+                    <div
+                      data-testid="hud-companion-badge"
+                      className="px-1.5 py-0.5 rounded border border-[var(--sb-secondary)]/45 bg-[var(--sb-surface)]/92 text-[var(--sb-secondary)] tabular-nums"
+                    >
+                      AT·L{hud.companion.level}
+                    </div>
+                  )}
                   <div className="w-16 sm:w-24 h-2.5 rounded-full bg-[var(--sb-surface-alt)] border border-[var(--sb-border)] overflow-hidden">
                     <div
                       className="h-full bg-[var(--sb-accent)] transition-all duration-100"
@@ -1188,46 +1267,64 @@ export const SignalBreacherApp: React.FC = () => {
               }`}
             >
               <div className="flex flex-wrap items-center gap-1.5" data-testid="hud-active-slots">
-                {Array.from({ length: hud.maxActiveSlots }).map((_, i) => {
-                  const atk = hud.activeAttacks[i];
-                  if (!atk) {
-                    if (compactHud) return null;
-                    return (
-                      <div
-                        key={`empty-a-${i}`}
-                        className="px-2 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/80 text-[var(--sb-text-muted)]"
-                      >
-                        {tr('hudSlotEmpty', { n: i + 1 })}
-                      </div>
-                    );
-                  }
-                  const iconSrc =
-                    settings.artMode === 'nanobanana_sprites'
-                      ? getSlotSrc(attackIdToAssetSlot(atk.definitionId))
-                      : null;
+                {(() => {
+                  const maxInline = compactHud ? 4 : 6;
+                  const visibleAttacks = hud.activeAttacks.slice(0, maxInline);
+                  const emptyCap = compactHud ? 0 : Math.min(4, hud.maxActiveSlots);
+                  const emptyCount = Math.max(0, emptyCap - visibleAttacks.length);
+                  const hiddenCount = Math.max(0, hud.activeAttacks.length - visibleAttacks.length);
                   return (
-                    <div
-                      key={atk.instanceId}
-                      className="px-2 py-1 rounded border bg-[var(--sb-surface)]/90 text-[var(--sb-text)] flex items-center gap-1.5"
-                      style={{ borderColor: `${atk.colorHex}66` }}
-                    >
-                      {iconSrc && (
-                        <img
-                          src={iconSrc}
-                          alt={atk.name}
-                          className="w-4 h-4 rounded object-cover border border-[var(--sb-border)]"
-                        />
+                    <>
+                      {visibleAttacks.map((atk) => {
+                        const isCuratedKnown =
+                          ATTACK_DEFINITIONS.some((d) => d.id === atk.definitionId) ||
+                          FUSION_RECIPES.some((r) => r.id === atk.definitionId);
+                        const iconSrc =
+                          settings.artMode === 'nanobanana_sprites' && isCuratedKnown
+                            ? getSlotSrc(attackIdToAssetSlot(atk.definitionId)) ??
+                              sharedWeaponComposer.getAttackIconUrl(atk)
+                            : sharedWeaponComposer.getAttackIconUrl(atk);
+                        return (
+                          <div
+                            key={atk.instanceId}
+                            className="px-2 py-1 rounded border bg-[var(--sb-surface)]/90 text-[var(--sb-text)] flex items-center gap-1.5"
+                            style={{ borderColor: `${atk.colorHex}66` }}
+                          >
+                            {iconSrc && (
+                              <img
+                                src={iconSrc}
+                                alt={atk.name}
+                                className="w-4 h-4 rounded object-cover border border-[var(--sb-border)]"
+                              />
+                            )}
+                            <span style={{ color: atk.colorHex }} className="font-bold">
+                              {atk.name}
+                            </span>{' '}
+                            <span className="text-[var(--sb-text-muted)]">
+                              Lv{atk.level}
+                              {!compactHud && atk.payload !== 'kinetic'
+                                ? ` · ${atk.payload.toUpperCase()}`
+                                : ''}
+                            </span>
+                          </div>
+                        );
+                      })}
+                      {Array.from({ length: emptyCount }).map((_, i) => (
+                        <div
+                          key={`empty-a-${i}`}
+                          className="px-2 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/80 text-[var(--sb-text-muted)]"
+                        >
+                          {tr('hudSlotEmpty', { n: visibleAttacks.length + i + 1 })}
+                        </div>
+                      ))}
+                      {hiddenCount > 0 && (
+                        <div className="px-2 py-1 rounded border border-purple-400/50 bg-purple-500/20 text-purple-200 font-bold">
+                          +{hiddenCount}
+                        </div>
                       )}
-                      <span style={{ color: atk.colorHex }} className="font-bold">
-                        {atk.name}
-                      </span>{' '}
-                      <span className="text-[var(--sb-text-muted)]">
-                        Lv{atk.level}
-                        {!compactHud && atk.payload !== 'kinetic' ? ` · ${atk.payload.toUpperCase()}` : ''}
-                      </span>
-                    </div>
+                    </>
                   );
-                })}
+                })()}
               </div>
 
               {!compactHud && (
@@ -1289,6 +1386,7 @@ export const SignalBreacherApp: React.FC = () => {
           <TitleOverlay
             hud={hud}
             artMode={settings.artMode}
+            runConfig={runConfig}
             getSlotSrc={getSlotSrc}
             onToggleArtMode={toggleArtMode}
             onSelectOperator={(opId) => {
@@ -1299,6 +1397,12 @@ export const SignalBreacherApp: React.FC = () => {
             onToggleOverdrive={(enabled) => {
               engineRef.current.setOverdriveEnabled(enabled);
               setHud(engineRef.current.getHudSnapshot());
+            }}
+            onChangeRunConfig={updateRunConfig}
+            onOpenCustomizations={() => {
+              audioRef.current?.unlock();
+              musicRef.current?.unlock();
+              setCustomizerOpen(true);
             }}
             onStartRun={startNewRun}
             onOpenUpgradeTree={openUpgradeTree}
@@ -1313,6 +1417,15 @@ export const SignalBreacherApp: React.FC = () => {
               setActiveMenu(null);
               setStudioOpen(true);
             }}
+          />
+        )}
+
+        {hud.phase === RunPhase.Title && customizerOpen && (
+          <FreeRoamCustomizerModal
+            config={runConfig}
+            onUpdateConfig={updateRunConfig}
+            onResetDefaults={() => setRunConfig(createDefaultRunConfig('free_roam'))}
+            onClose={() => setCustomizerOpen(false)}
           />
         )}
 

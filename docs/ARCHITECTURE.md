@@ -16,14 +16,14 @@ Engine (`src/engine/`)       --> Fixed-step simulation, LCG PRNG, 0-GC pools, Es
 Shaders (`src/shaders/`)     --> GLSL ES 3.00 shaders & 4 tunable presets (Obsidian, Neon, CRT, Void)
 Themes (`src/themes/`)       --> CV-calibrated 4-theme registry (--sb-* tokens, GL uniforms, 2D palette)
 Decorations (`src/decorations/`) --> Orbital station props with SPR/SDF fallback & layer ordering
-Assets (`src/assets/`)       --> 37-slot asset registry, manifest codec, SpriteAtlasLoader
+Assets (`src/assets/`)       --> 37-slot registry, mip-bucket SpriteAtlasLoader, LayeredWeaponComposer
 Input (`src/input/`)        --> TouchControlController (drag-to-aim + 0.28s Hold-to-Overclock)
-Renderer (`src/renderer/`)   --> GLSL ES 3.00 WebGL2 instanced SDFs (512 FX slots) + Canvas 2D overlay
+Renderer (`src/renderer/`)   --> WebGL2 instanced SDF (4096 instances / 1024 FX) + StaticBackdropCache + 2D overlay
 Audio (`src/audio/`)         --> Music Flow 10-track OST streamer, AudioAssetBank SFX/stingers & synth fallback
-I18n (`src/i18n/`)           --> Type-safe EN/ES/FR/DE UI & Story Beat localization
-Persistence (`src/persistence/`) --> Settings, shader/music prefs, touch mode, v1->v2 migration, Cloud Save v2
+I18n (`src/i18n/`)           --> Type-safe EN/ES/FR/DE UI, Customizer & Story Beat localization
+Persistence (`src/persistence/`) --> Settings (renderQuality DPR), RunCustomizationConfig, Cloud Save v2
 Editor (`src/editor/`)       --> 4-tab In-Game Studio (Assets, Decor, Shaders, Sandbox) + ModPack v2
-UI (`src/ui/`)               --> Throttled (~16 Hz) React 19 HUD, TouchHudControls & mobile-adaptive modals
+UI (`src/ui/`)               --> 0-GC-polled (~10 Hz HUD) React 19 HUD, FreeRoamCustomizerModal & mobile modals
 ```
 
 ---
@@ -39,14 +39,11 @@ UI (`src/ui/`)               --> Throttled (~16 Hz) React 19 HUD, TouchHudContro
   - `EXTRACTION`: Triggering early voluntary extraction via the Stage 3 Elite (**Aegis Warden**) defeat window or post-extraction checkpoint, banking at-risk shards without risking a loss.
   - `DEFEAT`: Core Integrity reaching `0`. Retains banked shards and all **Discovery Codex** entries while clearing temporary run build slots.
 
-### Modular Combat & Irreversible Fusion (`src/domain/rogueliteContent.ts`)
-- **Active Build Constraints**: `4` Active Weapon Slots + `2` Passive Modifier Slots (Operator **KARA // Salvager** swaps this to `3` Active / `3` Passive and lowers minimum fusion level to `Lv 1+`).
-- **Payloads & Status Simulation**: Hits apply kinetic damage or elemental statuses (`shock` tether interrupt, `freeze` movement slow, `fire` floor zones, `corruption` armor shred against Armored Bastions).
-- **Curated + Generic Fusion**: Combining two eligible leveled active weapons destroys both source slots and creates either a bespoke **Curated Evolution** (`Glacial Storm`, `Singularity Virus`, `Tesla Escorts`, `Cinder Barrage`, `Prism Annihilator`) or a stat-merged **Generic Hybrid** sharing both payload effects.
-
-- **`EffectsManager` (`src/effects/effectsManager.ts`) & Escort AI (`src/engine/swarmSimulation.ts`)**: All hit-stop, camera trauma, shockwaves, lightning arcs, floating combat texts, and a **256-slot zero-GC radial particle ring buffer** live in `EffectsManager`, packed into WebGL2 (`MAX_FX = 512`, additive `aFxKind = 3`) and 2D fallback passes. Swarm units smoothly orient via `lerpAngle` toward flight vectors or Core center, while **Escort Drones** (`updateEscortDroneSlot`) dynamically look toward nearby threats/Void Bolts or rotate to face **AEGIS-9**'s Core center `(640, 360)`.
-- **240-Slot Shard Ring Buffer**: Pre-allocated typed-slot pool handles dropped Amber Shards, magnetic cursor vacuum acceleration, and `35ms` chromatic audio gating without per-frame allocations.
-- **128-Slot Projectile/Mine/Zone Pool**: Reuses fixed slots for `Rail Darts`, armed `Null Mines`, and `Fire Zones`.
+### Modular Combat, Procedural Blueprints & Lv 1+ Multi-Effect Fusion (`src/domain/rogueliteContent.ts`, `src/domain/proceduralWeapons.ts`, `src/engine/autonomousSystem.ts`)
+- **Autonomous Companions & Manual Drag Synergy**: Each Operator deploys a unique upgradable companion (`Bastion Sentry`, `Volt Relay Pylon`, `Harvester Seeker`, `Orbital Sentry Wing`, capped up to `24` deployed units) that fights hands-free until Level-Up pauses, while sweeping the manual scanner stamps **Telemetry Paint** (`2.5s`) granting `+25%` focus fire damage and `+35%` Shards / `+25%` XP.
+- **Procedural `[Chassis × Delivery × Payload × Mutation]` Generator**: Rolls dynamic weapons (`Turret Volley`, `Beam Sweep`, `Orbital Saw`, `Mortar Strike`, etc.) alongside signature weapons, rendered cleanly via `LayeredWeaponComposer` (`src/assets/layeredWeaponComposer.ts`).
+- **Lv 1+ Fusions & Multi-Effect Stacking**: Fusions unlock at **Lv 1+** across all Operators (**Lv 2+** gains `+16%` extra-level scaling), merging stacked payloads (`Shock`, `Freeze`, `Fire`, `Corruption`, `Void Leech` Core heal) and mutations up to mode caps (`4+` Standard via Research/Passives, up to `99` in Free Roam with optional `allowFusedReFusion`).
+- **Pre-Allocated Bullet-Hell Pools**: Fixed zero-GC pools hold `128` enemies, `384` projectiles/mines, `24` turrets, `32` sweep beams, `240` shards, `256` particles, and `1024` FX vertices.
 
 ---
 

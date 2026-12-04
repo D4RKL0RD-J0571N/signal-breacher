@@ -25,6 +25,7 @@ import {
   formatKeyCodeLabel,
   type GameSettings,
   type KeyBindings,
+  type RenderQualityMode,
   type SaveProfile,
   type TouchControlsMode,
 } from '../persistence/settingsStore';
@@ -327,7 +328,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                   />
                 </label>
 
-                <label className="sm:col-span-2 block space-y-1.5">
+                <label className="block space-y-1.5">
                   <div className="font-mono text-[var(--sb-text)]">{t('settingsTouchControls')}</div>
                   <select
                     data-testid="settings-touch-select"
@@ -340,6 +341,22 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                     <option value="auto">{t('touchAuto')}</option>
                     <option value="always">{t('touchAlways')}</option>
                     <option value="off">{t('touchOff')}</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1.5">
+                  <div className="font-mono text-[var(--sb-text)]">{t('settingsRenderQuality')}</div>
+                  <select
+                    data-testid="settings-quality-select"
+                    value={settings.renderQuality}
+                    onChange={(e) =>
+                      onUpdateSettings({ renderQuality: e.target.value as RenderQualityMode })
+                    }
+                    className="w-full rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] px-2.5 py-1.5 text-xs font-mono text-[var(--sb-secondary)]"
+                  >
+                    <option value="auto">{t('qualityAuto')}</option>
+                    <option value="performance">{t('qualityPerf')}</option>
+                    <option value="crisp">{t('qualityCrisp')}</option>
                   </select>
                 </label>
               </div>

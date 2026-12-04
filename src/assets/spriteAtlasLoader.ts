@@ -7,10 +7,55 @@ import {
 
 export type SpriteDrawable = HTMLImageElement | HTMLCanvasElement;
 
+export type SpriteMipBucket = 64 | 128 | 256 | 1280;
+
 interface CachedEntry {
   url: string;
   drawable: SpriteDrawable | null;
+  mip128: SpriteDrawable | null;
+  mip64: SpriteDrawable | null;
   status: 'loading' | 'ready' | 'error';
+}
+
+function resolveSlotMaxDim(slotId: AssetSlotId): SpriteMipBucket {
+  if (slotId === 'arena_backdrop') return 1280;
+  if (
+    slotId === 'data_shard' ||
+    slotId === 'rail_dart' ||
+    slotId === 'void_bolt' ||
+    slotId === 'null_mine'
+  ) {
+    return 64;
+  }
+  if (
+    slotId === 'breach_core' ||
+    slotId === 'boss_nullifier' ||
+    slotId === 'elite_aegis' ||
+    slotId === 'elite_vortex' ||
+    slotId.startsWith('decor_')
+  ) {
+    return 256;
+  }
+  return 128;
+}
+
+function downscaleToCanvas(src: SpriteDrawable, maxDim: number): SpriteDrawable {
+  if (typeof document === 'undefined') return src;
+  const sw = src instanceof HTMLImageElement ? src.naturalWidth || src.width : src.width;
+  const sh = src instanceof HTMLImageElement ? src.naturalHeight || src.height : src.height;
+  if (sw <= maxDim && sh <= maxDim) return src;
+  const scale = maxDim / Math.max(1, sw, sh);
+  const tw = Math.max(1, Math.round(sw * scale));
+  const th = Math.max(1, Math.round(sh * scale));
+  const c = document.createElement('canvas');
+  c.width = tw;
+  c.height = th;
+  const cctx = c.getContext('2d');
+  if (!cctx) return src;
+  cctx.imageSmoothingEnabled = true;
+  cctx.imageSmoothingQuality = 'high';
+  cctx.drawImage(src, 0, 0, tw, th);
+  return c;
 }
 
 /**
@@ -53,22 +98,35 @@ export class SpriteAtlasLoader {
         continue;
       }
 
-      const entry: CachedEntry = { url: targetUrl, drawable: null, status: 'loading' };
+      const entry: CachedEntry = {
+        url: targetUrl,
+        drawable: null,
+        mip128: null,
+        mip64: null,
+        status: 'loading',
+      };
       this.cache.set(def.id, entry);
 
       const img = new Image();
       img.crossOrigin = 'anonymous';
       img.onload = () => {
         if (this.cache.get(def.id) !== entry) return;
-        entry.drawable = def.chromaKeyBlack
-          ? this.ensureTransparentBackground(img)
-          : img;
+        const maxDim = resolveSlotMaxDim(def.id);
+        const scaled = downscaleToCanvas(img, maxDim);
+        const processed = def.chromaKeyBlack
+          ? this.ensureTransparentBackground(scaled)
+          : scaled;
+        entry.drawable = processed;
+        entry.mip128 = maxDim > 128 ? downscaleToCanvas(processed, 128) : processed;
+        entry.mip64 = maxDim > 64 ? downscaleToCanvas(processed, 64) : processed;
         entry.status = 'ready';
         this.notify();
       };
       img.onerror = () => {
         if (this.cache.get(def.id) !== entry) return;
         entry.drawable = null;
+        entry.mip128 = null;
+        entry.mip64 = null;
         entry.status = 'error';
         this.notify();
       };
@@ -77,22 +135,28 @@ export class SpriteAtlasLoader {
     this.notify();
   }
 
-  private ensureTransparentBackground(img: HTMLImageElement): SpriteDrawable {
-    if (typeof document === 'undefined') return img;
-    const w = Math.max(1, img.naturalWidth || img.width || 128);
-    const h = Math.max(1, img.naturalHeight || img.height || 128);
+  private ensureTransparentBackground(src: SpriteDrawable): SpriteDrawable {
+    if (typeof document === 'undefined') return src;
+    const w = Math.max(
+      1,
+      src instanceof HTMLImageElement ? src.naturalWidth || src.width || 128 : src.width || 128
+    );
+    const h = Math.max(
+      1,
+      src instanceof HTMLImageElement ? src.naturalHeight || src.height || 128 : src.height || 128
+    );
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return img;
+    if (!ctx) return src;
 
-    ctx.drawImage(img, 0, 0, w, h);
+    ctx.drawImage(src, 0, 0, w, h);
     try {
       const imageData = ctx.getImageData(0, 0, w, h);
       const d = imageData.data;
 
-      // If corners already have native PNG transparency, keep original image untouched
+      // If corners already have native PNG transparency, keep mip-scaled canvas/image untouched
       const corners = [
         3,
         (w - 1) * 4 + 3,
@@ -100,7 +164,7 @@ export class SpriteAtlasLoader {
         ((h - 1) * w + (w - 1)) * 4 + 3,
       ];
       if (corners.every((idx) => d[idx] < 24)) {
-        return img;
+        return src;
       }
 
       // Edge-connected flood-fill of pure black background for opaque custom uploads
@@ -160,14 +224,17 @@ export class SpriteAtlasLoader {
       ctx.putImageData(imageData, 0, 0);
       return canvas;
     } catch {
-      return img;
+      return src;
     }
   }
 
-  getDrawable(slotId: AssetSlotId): SpriteDrawable | null {
+  /** Returns cached sprite drawable, optionally selecting pre-downscaled 64px or 128px mipmaps. */
+  getDrawable(slotId: AssetSlotId, bucket?: 64 | 128 | 256): SpriteDrawable | null {
     if (this.overrides.disabledSlots.includes(slotId)) return null;
     const entry = this.cache.get(slotId);
     if (!entry || entry.status !== 'ready') return null;
+    if (bucket === 64) return entry.mip64 ?? entry.drawable;
+    if (bucket === 128) return entry.mip128 ?? entry.drawable;
     return entry.drawable;
   }
 

@@ -19,7 +19,7 @@ import {
 } from '../renderer/rendererTypes';
 import { lerpAngle } from '../utils/math';
 
-export const MAX_NODES = 240;
+export const MAX_NODES = 128;
 export const MAX_PENDING_SPAWNS = 24;
 export const MAX_FLIGHT_TRAILS = MAX_NODES * 3;
 export const DIVE_TELEGRAPH_DUR = 0.75;
@@ -60,6 +60,9 @@ export interface NodeSlot {
   corruptionTimer: number;
   corruptionStacks: number;
   corruptionTickAccum: number;
+  leechTimer: number;
+  leechStacks: number;
+  paintTimer: number;
   bossPhase: 1 | 2 | 3;
   bossShieldTimer: number;
   bossExposedTimer: number;
@@ -154,6 +157,9 @@ export function createEmptyNodeSlot(): NodeSlot {
     corruptionTimer: 0,
     corruptionStacks: 0,
     corruptionTickAccum: 0,
+    leechTimer: 0,
+    leechStacks: 0,
+    paintTimer: 0,
     bossPhase: 1,
     bossShieldTimer: 0,
     bossExposedTimer: 0,
@@ -220,6 +226,9 @@ export function resetNodeFlightState(slot: NodeSlot): void {
   slot.boltCooldown = 4.5;
   slot.trailCount = 0;
   slot.trailSampleAccum = 0;
+  slot.paintTimer = 0;
+  slot.leechTimer = 0;
+  slot.leechStacks = 0;
 }
 
 /** Configures a newly spawned node with a cubic Bezier Galaga entry curve. */
@@ -571,14 +580,16 @@ export function fillTelegraphAndTrailSoA(
 
     if (n.trailCount >= 2) {
       const [r, g, b] = rgbLookup(n.archetype);
-      const ptsX = [n.x, n.trailX0, n.trailX1, n.trailX2, n.trailX3];
-      const ptsY = [n.y, n.trailY0, n.trailY1, n.trailY2, n.trailY3];
       const segs = Math.min(3, n.trailCount);
       for (let s = 0; s < segs && trCount < trails.x1.length; s++) {
-        trails.x1[trCount] = ptsX[s];
-        trails.y1[trCount] = ptsY[s];
-        trails.x2[trCount] = ptsX[s + 1];
-        trails.y2[trCount] = ptsY[s + 1];
+        const ax = s === 0 ? n.x : s === 1 ? n.trailX0 : s === 2 ? n.trailX1 : n.trailX2;
+        const ay = s === 0 ? n.y : s === 1 ? n.trailY0 : s === 2 ? n.trailY1 : n.trailY2;
+        const bx = s === 0 ? n.trailX0 : s === 1 ? n.trailX1 : s === 2 ? n.trailX2 : n.trailX3;
+        const by = s === 0 ? n.trailY0 : s === 1 ? n.trailY1 : s === 2 ? n.trailY2 : n.trailY3;
+        trails.x1[trCount] = ax;
+        trails.y1[trCount] = ay;
+        trails.x2[trCount] = bx;
+        trails.y2[trCount] = by;
         trails.r[trCount] = r;
         trails.g[trCount] = g;
         trails.b[trCount] = b;

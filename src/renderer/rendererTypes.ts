@@ -41,6 +41,8 @@ export interface SignalNodeSoAView {
   frozen: Uint8Array;
   burning: Uint8Array;
   corrupted: Uint8Array;
+  leeched: Uint8Array;
+  painted: Uint8Array;
   isElite: Uint8Array;
   isBoss: Uint8Array;
 }
@@ -97,6 +99,34 @@ export interface DroneFxView {
   angle: Float32Array;
 }
 
+/** Pre-allocated SoA view for autonomous operator companions, turrets, coil pylons, and orbital saws. */
+export interface TurretSoAView {
+  count: number;
+  x: Float32Array;
+  y: Float32Array;
+  angle: Float32Array;
+  radius: Float32Array;
+  r: Float32Array;
+  g: Float32Array;
+  b: Float32Array;
+  kind: Uint8Array; // 0 = rotary turret, 1 = coil pylon, 2 = harvester seeker, 3 = thermal sentry, 4 = orbital saw
+  lockedPaint: Uint8Array;
+}
+
+/** Pre-allocated SoA view for continuous thermal beams and mortar telegraphs. */
+export interface BeamFxView {
+  count: number;
+  x1: Float32Array;
+  y1: Float32Array;
+  x2: Float32Array;
+  y2: Float32Array;
+  width: Float32Array;
+  r: Float32Array;
+  g: Float32Array;
+  b: Float32Array;
+  alpha: Float32Array;
+}
+
 export interface CorruptorTetherView {
   count: number;
   x: Float32Array;
@@ -150,6 +180,8 @@ export interface EngineRenderFrame {
   arcs: LightningArcFxView;
   particles: ParticleFxView;
   drones: DroneFxView;
+  turrets: TurretSoAView;
+  beams: BeamFxView;
   floatingTexts: FloatingTextView;
   corruptorTethers: CorruptorTetherView;
   diveTelegraphs: DiveTelegraphView;
