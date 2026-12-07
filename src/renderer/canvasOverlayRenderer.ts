@@ -1,4 +1,5 @@
 import { kindNumToAssetSlot } from '../assets/assetPackRegistry';
+import { sharedWeaponComposer } from '../assets/layeredWeaponComposer';
 import type { SpriteAtlasLoader } from '../assets/spriteAtlasLoader';
 import { renderDecorations } from '../decorations/decorationRenderer';
 import { getThemeDefinition } from '../themes/themeRegistry';
@@ -365,7 +366,7 @@ export class CanvasOverlayRenderer {
 
     // 2. Autonomous Orbital Drones, Citadel Turrets & Thermal Beams
     this.drawBeams(ctx, frame);
-    this.drawTurrets(ctx, frame.turrets);
+    this.drawTurrets(ctx, frame.turrets, useSprites);
 
     const drones = frame.drones;
     const droneImg = useSprites && spriteAtlas ? spriteAtlas.getDrawable('escort_drone', 64) : null;
@@ -520,7 +521,7 @@ export class CanvasOverlayRenderer {
     ctx.restore();
   }
 
-  private drawTurrets(ctx: CanvasRenderingContext2D, turrets: TurretSoAView): void {
+  private drawTurrets(ctx: CanvasRenderingContext2D, turrets: TurretSoAView, useSprites: boolean): void {
     for (let i = 0; i < turrets.count; i++) {
       const tx = turrets.x[i];
       const ty = turrets.y[i];
@@ -528,9 +529,33 @@ export class CanvasOverlayRenderer {
       const ang = turrets.angle[i];
       const kind = turrets.kind[i];
       const col = `rgb(${Math.round(turrets.r[i] * 255)}, ${Math.round(turrets.g[i] * 255)}, ${Math.round(turrets.b[i] * 255)})`;
+      const turretSprite = useSprites ? sharedWeaponComposer.getTurretSpriteMip64(kind) : null;
 
       ctx.save();
       ctx.translate(tx, ty);
+      if (turretSprite) {
+        ctx.beginPath();
+        ctx.arc(0, 0, tr * 1.15, 0, Math.PI * 2);
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.45;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        // Top-down weapon chassis artwork faces -Y (up); rotate +90deg so barrels track aim angle
+        ctx.rotate(ang + Math.PI * 0.5);
+        const drawSize = tr * 2.55;
+        ctx.drawImage(turretSprite, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
+        if (turrets.lockedPaint[i]) {
+          ctx.beginPath();
+          ctx.arc(0, 0, tr * 1.32, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(245, 158, 11, 0.72)';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+        ctx.restore();
+        continue;
+      }
+
       ctx.rotate(ang);
       ctx.strokeStyle = col;
       ctx.fillStyle = 'rgba(20, 22, 26, 0.86)';

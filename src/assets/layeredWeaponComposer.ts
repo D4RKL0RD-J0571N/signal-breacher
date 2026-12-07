@@ -1,6 +1,6 @@
 // Layered Procedural Weapon Icon Composer (Cached Vector Layers + Optional Drop-in PNGs)
 
-import type { ProceduralModifierId, WeaponVisualRecipe } from '../domain/proceduralWeapons';
+import type { ProceduralModifierId, WeaponChassisId, WeaponVisualRecipe } from '../domain/proceduralWeapons';
 import type { AttackInstance, StatusPayloadType } from '../domain/rogueliteContent';
 import { PAYLOAD_RULES } from '../domain/rogueliteContent';
 import {
@@ -128,10 +128,136 @@ function buildWeaponSvgMarkup(
   </svg>`;
 }
 
+const TURRET_KIND_TO_CHASSIS: Record<number, WeaponChassisId> = {
+  0: 'turret_rotary',
+  1: 'coil_pylon',
+  2: 'harvester_bay',
+  3: 'beam_emitter',
+  4: 'saw_satellite',
+};
+
+function drawCanvasMutationMarker(
+  ctx: CanvasRenderingContext2D,
+  style: MutationRimStyle,
+  tintHex: string,
+  slotIdx: number
+): void {
+  const positions: readonly [number, number][] = [
+    [16, 16],
+    [80, 16],
+    [80, 80],
+    [16, 80],
+    [48, 12],
+    [48, 84],
+  ];
+  const [cx, cy] = positions[slotIdx % positions.length];
+  ctx.save();
+  ctx.fillStyle = tintHex;
+  ctx.strokeStyle = tintHex;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  if (style === 'orbit_pip') {
+    ctx.arc(cx, cy, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (style === 'halo_ring') {
+    ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (style === 'diamond_stud' || style === 'prism_shard') {
+    ctx.moveTo(cx, cy - 5.5);
+    ctx.lineTo(cx + 5, cy);
+    ctx.lineTo(cx, cy + 5.5);
+    ctx.lineTo(cx - 5, cy);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.moveTo(cx, cy - 5.5);
+    ctx.lineTo(cx + 5.5, cy + 4);
+    ctx.lineTo(cx - 5.5, cy + 4);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 export class LayeredWeaponComposer {
   private readonly cache = new Map<string, string>();
   private readonly pngProbeAttempted = new Set<string>();
   private readonly loadedPngImages = new Map<string, HTMLImageElement>();
+  private readonly loadedOverlayImages = new Map<string, HTMLImageElement>();
+  private readonly turretMip64Cache = new Map<string, HTMLCanvasElement | HTMLImageElement>();
+  private readonly listeners = new Set<() => void>();
+
+  /** Subscribes UI views to re-render when drop-in PNG layers decode asynchronously. */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private notify(): void {
+    for (const fn of this.listeners) fn();
+  }
+
+  /** Eagerly probes all 8 chassis and 10 mutation overlay PNGs so card icons and turrets upgrade immediately. */
+  preloadAllChassis(): void {
+    if (typeof window === 'undefined' || typeof Image === 'undefined') return;
+    for (const spec of Object.values(WEAPON_CHASSIS_VISUAL_SPECS)) {
+      if (!this.pngProbeAttempted.has(spec.chassisId)) {
+        this.probeOptionalPng(spec.chassisId, spec.optionalPngPath, () => {
+          this.invalidateCachePrefix(spec.chassisId);
+          this.notify();
+        });
+      }
+    }
+    for (const modSpec of Object.values(MUTATION_VISUAL_SPECS)) {
+      if (!this.pngProbeAttempted.has(modSpec.modifierId)) {
+        this.probeOptionalOverlay(modSpec.modifierId, modSpec.optionalOverlayPath, () => {
+          this.cache.clear();
+          this.notify();
+        });
+      }
+    }
+  }
+
+  /** Returns a pre-downscaled 64x64 sprite drawable for active arena turrets when available. */
+  getTurretSpriteMip64(kindNum: number): HTMLCanvasElement | HTMLImageElement | null {
+    const chassisId = TURRET_KIND_TO_CHASSIS[kindNum] ?? 'turret_rotary';
+    const existing = this.turretMip64Cache.get(chassisId);
+    if (existing) return existing;
+
+    const fullImg = this.loadedPngImages.get(chassisId);
+    if (!fullImg) {
+      const spec = WEAPON_CHASSIS_VISUAL_SPECS[chassisId];
+      if (typeof window !== 'undefined' && typeof Image !== 'undefined' && !this.pngProbeAttempted.has(chassisId)) {
+        this.probeOptionalPng(chassisId, spec.optionalPngPath, () => {
+          this.invalidateCachePrefix(chassisId);
+          this.notify();
+        });
+      }
+      return null;
+    }
+
+    if (typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 64;
+      const cctx = c.getContext('2d');
+      if (cctx) {
+        cctx.imageSmoothingEnabled = true;
+        cctx.imageSmoothingQuality = 'high';
+        cctx.drawImage(fullImg, 0, 0, 64, 64);
+        this.turretMip64Cache.set(chassisId, c);
+        return c;
+      }
+    }
+    this.turretMip64Cache.set(chassisId, fullImg);
+    return fullImg;
+  }
+
+  private invalidateCachePrefix(chassisId: string): void {
+    for (const k of Array.from(this.cache.keys())) {
+      if (k.startsWith(`${chassisId}|`)) this.cache.delete(k);
+    }
+  }
 
   /**
    * Returns a cached 96x96 layered weapon icon URL for an AttackInstance or raw recipe.
@@ -162,6 +288,21 @@ export class LayeredWeaponComposer {
 
     const spec = WEAPON_CHASSIS_VISUAL_SPECS[recipe.chassisId] ?? WEAPON_CHASSIS_VISUAL_SPECS.pulse_projector;
     const loadedImg = this.loadedPngImages.get(recipe.chassisId);
+    for (const modId of recipe.mutationIds) {
+      const modSpec = MUTATION_VISUAL_SPECS[modId];
+      if (
+        modSpec &&
+        typeof window !== 'undefined' &&
+        typeof Image !== 'undefined' &&
+        !this.pngProbeAttempted.has(modSpec.modifierId)
+      ) {
+        this.probeOptionalOverlay(modSpec.modifierId, modSpec.optionalOverlayPath, () => {
+          this.cache.clear();
+          this.notify();
+        });
+      }
+    }
+
     if (loadedImg && typeof document !== 'undefined') {
       const pngUrl = this.composeCanvasPng(loadedImg, recipe, payloadColors);
       if (pngUrl) {
@@ -170,7 +311,8 @@ export class LayeredWeaponComposer {
       }
     } else if (typeof window !== 'undefined' && typeof Image !== 'undefined' && !this.pngProbeAttempted.has(recipe.chassisId)) {
       this.probeOptionalPng(recipe.chassisId, spec.optionalPngPath, () => {
-        this.cache.delete(key);
+        this.invalidateCachePrefix(recipe.chassisId);
+        this.notify();
         onAssetUpgrade?.();
       });
     }
@@ -179,6 +321,22 @@ export class LayeredWeaponComposer {
     const dataUrl = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
     this.cache.set(key, dataUrl);
     return dataUrl;
+  }
+
+  private probeOptionalOverlay(modId: ProceduralModifierId, url: string, onLoad: () => void): void {
+    this.pngProbeAttempted.add(modId);
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+        this.loadedOverlayImages.set(modId, img);
+        onLoad();
+      }
+    };
+    img.onerror = () => {
+      // Optional mutation trim PNG absent — geometric canvas/SVG rim markers remain active.
+    };
+    img.src = url;
   }
 
   private probeOptionalPng(chassisId: WeaponVisualRecipe['chassisId'], url: string, onLoad: () => void): void {
@@ -208,25 +366,85 @@ export class LayeredWeaponComposer {
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
 
+    // 1. Chamfered Command Carbon backing plate
     ctx.fillStyle = '#0E0F11';
-    ctx.fillRect(0, 0, 96, 96);
+    ctx.strokeStyle = '#2D333F';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(10, 4);
+    ctx.lineTo(86, 4);
+    ctx.lineTo(92, 10);
+    ctx.lineTo(92, 86);
+    ctx.lineTo(86, 92);
+    ctx.lineTo(10, 92);
+    ctx.lineTo(4, 86);
+    ctx.lineTo(4, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
 
-    const glow = ctx.createRadialGradient(48, 48, 4, 48, 48, 40);
+    // 2. Payload radial underglow shining through sprite cutouts
+    const glow = ctx.createRadialGradient(48, 48, 4, 48, 48, 42);
     glow.addColorStop(0, recipe.primaryColorHex);
+    glow.addColorStop(0.6, recipe.primaryColorHex);
     glow.addColorStop(1, 'rgba(14,15,17,0)');
-    ctx.globalAlpha = 0.45;
+    ctx.save();
+    ctx.globalAlpha = 0.42;
     ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, 96, 96);
-    ctx.globalAlpha = 1;
+    ctx.fillRect(4, 4, 88, 88);
+    ctx.restore();
 
-    ctx.drawImage(chassisImg, 12, 12, 72, 72);
-    payloadColors.slice(0, 6).forEach((hex, idx) => {
-      const ang = (idx / Math.min(6, payloadColors.length)) * Math.PI * 2 - Math.PI / 2;
-      ctx.fillStyle = hex;
-      ctx.beginPath();
-      ctx.arc(48 + Math.cos(ang) * 32, 48 + Math.sin(ang) * 32, 4, 0, Math.PI * 2);
-      ctx.fill();
+    // 3. Keyed 256px chassis artwork (nested inside frame when mutation overlays are attached)
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    const hasOverlays = recipe.mutationIds.length > 0;
+    const chPad = hasOverlays ? 16 : 10;
+    const chSize = 96 - chPad * 2;
+    ctx.drawImage(chassisImg, chPad, chPad, chSize, chSize);
+
+    // 4. Center plasma core tint dot + orbiting multi-payload stack orbs
+    ctx.save();
+    ctx.globalAlpha = 0.65;
+    ctx.fillStyle = recipe.primaryColorHex;
+    ctx.beginPath();
+    ctx.arc(48, 48, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    if (payloadColors.length > 1) {
+      payloadColors.slice(0, 6).forEach((hex, idx) => {
+        const ang = (idx / Math.min(6, payloadColors.length)) * Math.PI * 2 - Math.PI / 2;
+        ctx.fillStyle = hex;
+        ctx.strokeStyle = '#090A0D';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(48 + Math.cos(ang) * 32, 48 + Math.sin(ang) * 32, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
+    }
+
+    // 5. Mutation overlay PNGs or geometric corner trim markers
+    recipe.mutationIds.slice(0, 6).forEach((modId, idx) => {
+      const overlayImg = this.loadedOverlayImages.get(modId);
+      if (overlayImg) {
+        ctx.drawImage(overlayImg, 2, 2, 92, 92);
+      } else {
+        const modSpec = MUTATION_VISUAL_SPECS[modId];
+        if (modSpec) drawCanvasMutationMarker(ctx, modSpec.rimStyle, modSpec.tintHex, idx);
+      }
     });
+
+    // 6. Tier crown markers
+    if (recipe.tier > 1) {
+      const count = Math.min(5, recipe.tier - 1);
+      ctx.fillStyle = recipe.secondaryColorHex || '#F59E0B';
+      for (let i = 0; i < count; i++) {
+        const x = 48 + (i - (count - 1) / 2) * 10;
+        ctx.fillRect(x - 3, 86, 6, 4);
+      }
+    }
+
     return canvas.toDataURL('image/png');
   }
 }

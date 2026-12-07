@@ -141,9 +141,14 @@ export const SignalBreacherApp: React.FC = () => {
   }
 
   useEffect(() => {
+    sharedWeaponComposer.preloadAllChassis();
+    const unsubWeapons = sharedWeaponComposer.subscribe(() => setAssetRevision((v) => v + 1));
     const atlas = spriteAtlasRef.current;
-    if (!atlas) return;
-    return atlas.subscribe(() => setAssetRevision((v) => v + 1));
+    const unsubAtlas = atlas ? atlas.subscribe(() => setAssetRevision((v) => v + 1)) : () => {};
+    return () => {
+      unsubWeapons();
+      unsubAtlas();
+    };
   }, []);
 
   useEffect(() => {
