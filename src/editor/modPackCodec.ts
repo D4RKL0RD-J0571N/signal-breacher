@@ -10,6 +10,7 @@ import {
   sanitizeDecorations,
   type DecorationProp,
 } from '../decorations/decorationRegistry';
+import { CORE_X, CORE_Y } from '../renderer/rendererTypes';
 import {
   createDefaultShaderConfig,
   sanitizeShaderConfig,
@@ -18,7 +19,8 @@ import {
 import { sanitizeThemeId, type ThemeId } from '../themes/themeRegistry';
 import { safeReadJson, safeWriteJson, type MinimalStorage } from '../utils/storage';
 
-export const DECORATIONS_STORAGE_KEY = 'signal_breacher_decorations_v1';
+export const DECORATIONS_STORAGE_KEY = 'signal_breacher_decorations_v2';
+const LEGACY_DECORATIONS_STORAGE_KEY = 'signal_breacher_decorations_v1';
 
 export interface StudioModPackV2 {
   version: 2;
@@ -29,10 +31,26 @@ export interface StudioModPackV2 {
   themeId?: ThemeId;
 }
 
-/** Loads persisted orbital decorations or defaults when absent/invalid. */
+/** Loads persisted orbital decorations (auto-migrating legacy v1 1280x720 coordinates to 3200x1800). */
 export function loadDecorations(storage?: MinimalStorage): DecorationProp[] {
   const parsed = safeReadJson<unknown>(DECORATIONS_STORAGE_KEY, storage);
-  return parsed ? sanitizeDecorations(parsed) : createDefaultDecorations();
+  if (parsed) return sanitizeDecorations(parsed);
+  const legacy = safeReadJson<unknown>(LEGACY_DECORATIONS_STORAGE_KEY, storage);
+  if (Array.isArray(legacy) && legacy.length > 0) {
+    const offsetX = CORE_X - 640;
+    const offsetY = CORE_Y - 360;
+    const migrated = legacy.map((entry) => {
+      if (!entry || typeof entry !== 'object') return entry;
+      const rec = entry as Record<string, unknown>;
+      return {
+        ...rec,
+        x: typeof rec.x === 'number' ? rec.x + offsetX : CORE_X,
+        y: typeof rec.y === 'number' ? rec.y + offsetY : CORE_Y,
+      };
+    });
+    return sanitizeDecorations(migrated);
+  }
+  return createDefaultDecorations();
 }
 
 /** Saves orbital decorations to localStorage. */

@@ -51,6 +51,7 @@ interface GameMenusOverlayProps {
   onResumeAutoMood: () => void;
   onResetSave: () => void;
   onImportProfile: (profile: SaveProfile) => void;
+  onReplayTutorial?: () => void;
 }
 
 const CODEX_ENEMIES: Array<{ arch: NodeArchetype; color: string; role: string }> = [
@@ -81,6 +82,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
   onResumeAutoMood,
   onResetSave,
   onImportProfile,
+  onReplayTutorial,
 }) => {
   const { locale, t } = useI18n();
   const [confirmWipe, setConfirmWipe] = useState(false);
@@ -491,7 +493,21 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                 })}
               </div>
 
-              <div className="flex justify-end">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {onReplayTutorial && (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="controls-replay-tutorial-btn"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onReplayTutorial();
+                    }}
+                    className="px-3 py-1.5 rounded border border-[var(--sb-accent)]/55 bg-[var(--sb-accent-soft)] hover:brightness-110 text-[var(--sb-accent)] font-bold cursor-pointer"
+                  >
+                    {t('tutorialReplayBtn')}
+                  </button>
+                )}
                 <button
                   type="button"
                   tabIndex={-1}
@@ -499,7 +515,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                     e.currentTarget.blur();
                     onUpdateKeyBindings(createDefaultKeyBindings());
                   }}
-                  className="px-3 py-1.5 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-border-strong)] text-[var(--sb-text-secondary)] hover:text-[var(--sb-text)] cursor-pointer"
+                  className="ml-auto px-3 py-1.5 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-border-strong)] text-[var(--sb-text-secondary)] hover:text-[var(--sb-text)] cursor-pointer"
                 >
                   Restore Default Bindings
                 </button>

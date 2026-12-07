@@ -47,6 +47,7 @@ export interface GameSettings {
   themeId: ThemeId;
   touchControls: TouchControlsMode;
   renderQuality: RenderQualityMode;
+  tutorialCompleted: boolean;
 }
 
 /** Resolves effective canvas DPR for desktop vs Android/mobile hardware without visual muddiness. */
@@ -125,6 +126,7 @@ export function createDefaultSettings(): GameSettings {
     themeId: 'carbon_amber',
     touchControls: 'auto',
     renderQuality: 'auto',
+    tutorialCompleted: false,
   };
 }
 
@@ -202,6 +204,7 @@ export function sanitizeSettings(raw: Partial<GameSettings> | undefined): GameSe
       raw.renderQuality === 'performance' || raw.renderQuality === 'crisp'
         ? raw.renderQuality
         : 'auto',
+    tutorialCompleted: boolOr(raw.tutorialCompleted, def.tutorialCompleted),
   };
 }
 

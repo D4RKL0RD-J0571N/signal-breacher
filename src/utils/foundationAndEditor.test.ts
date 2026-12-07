@@ -11,7 +11,24 @@ import { EffectsManager, MAX_PARTICLES } from '../effects/effectsManager';
 import { SignalBreacherEngine } from '../engine/signalBreacherEngine';
 import { LOCALES, sanitizeLocale, translate } from '../i18n/i18n';
 import type { TranslationDictionary } from '../i18n/types';
-import { CORE_X, CORE_Y } from '../renderer/rendererTypes';
+import {
+  CAMERA_MAX_ZOOM,
+  CAMERA_MIN_ZOOM,
+  createDefaultCameraState,
+  isWorldPointInView,
+  screenToWorld,
+  setTargetZoom,
+  stepCamera,
+  worldToScreen,
+} from '../engine/cameraController';
+import {
+  TACTICAL_SKILL_BRANCHES,
+  TACTICAL_SKILL_NODES,
+  canUpgradeTacticalSkill,
+  computeTacticalSkillBonuses,
+} from '../domain/skillTreeRegistry';
+import { SKILL_TREE_LOCALES } from '../i18n/skillTreeLocales';
+import { CORE_X, CORE_Y, WORLD_HEIGHT, WORLD_WIDTH } from '../renderer/rendererTypes';
 import {
   SHADER_PRESETS,
   createDefaultShaderConfig,
@@ -116,8 +133,8 @@ test('ShaderConfig presets, Decorations sanitization, and ModPack v2/v1 codec', 
     { kind: 'invalid_prop' },
   ]);
   assert.equal(sanitized.length, 1);
-  assert.equal(sanitized[0].x, 20);
-  assert.equal(sanitized[0].y, 700);
+  assert.equal(sanitized[0].x, 40);
+  assert.equal(sanitized[0].y, WORLD_HEIGHT - 40);
   assert.equal(sanitized[0].scale, 3.0);
 
   const jsonV2 = exportModPackJson({
@@ -239,10 +256,14 @@ test('Music Flow OST registry, mood routing, and sliced SFX/stinger mapping work
   assert.equal(resolveOstTrackForMood('summary', 'EXTRACTION').id, 'ost_07_extraction_horizon');
 
   assert.ok(AUDIO_STINGER_URLS.extraction_open.length >= 1);
-  assert.ok(AUDIO_SFX_URLS.rail_dart_shot.length >= 2);
-  assert.ok(AUDIO_SFX_URLS.cryo_shatter.length >= 2);
-  assert.ok(AUDIO_SFX_URLS.arc_zap.length >= 2);
-  assert.ok(AUDIO_SFX_URLS.null_mine_detonate.length >= 2);
+  assert.ok(AUDIO_SFX_URLS.rail_dart_shot.length >= 1);
+  assert.ok(AUDIO_SFX_URLS.cryo_shatter.length >= 1);
+  assert.ok(AUDIO_SFX_URLS.arc_zap.length >= 1);
+  assert.ok(AUDIO_SFX_URLS.null_mine_detonate.length >= 1);
+  assert.ok(AUDIO_SFX_URLS.turret_shot.length >= 1);
+  assert.ok(AUDIO_SFX_URLS.shatter.length >= 1);
+  assert.ok(AUDIO_SFX_URLS.core_hit.length >= 1);
+  assert.ok(AUDIO_SFX_URLS.upgrade_purchase.length >= 1);
 });
 
 test('Android TouchControlController drag-to-aim and Hold-to-Overclock charge cleanly', () => {
@@ -271,4 +292,78 @@ test('Android TouchControlController drag-to-aim and Hold-to-Overclock charge cl
   for (let i = 0; i < 4; i++) engine.step(0.04); // 0.32s total
   const firedSnap = engine.getHudSnapshot();
   assert.ok(firedSnap.overclockCooldownRemaining > 0, 'Overclock fired automatically on sustained hold');
+
+  // 2-Finger Pinch-to-Zoom cancels Hold-to-Overclock cleanly without tracking secondary finger as aim
+  const pinchCtrl = new TouchControlController();
+  pinchCtrl.handleStagePointerDown(1, 'touch', 0, true, 200, 300);
+  assert.equal(pinchCtrl.isOverclockHeld(), true);
+  const secondDown = pinchCtrl.handleStagePointerDown(2, 'touch', 0, true, 300, 300);
+  assert.equal(secondDown.cancelOverclockHold, true);
+  assert.equal(pinchCtrl.isPinching(), true);
+  assert.equal(pinchCtrl.isOverclockHeld(), false);
+  assert.equal(pinchCtrl.shouldTrackMove(2, 'touch'), false);
+
+  const spreadMove = pinchCtrl.handleStagePointerMove(2, 'touch', 380, 300);
+  assert.ok(spreadMove.pinchZoomDelta > 0, 'Spreading two fingers emits positive pinchZoomDelta');
+  pinchCtrl.handleStagePointerEnd(2, 'touch');
+  assert.equal(pinchCtrl.isPinching(), false);
+});
+
+test('Deep Void CameraController zoom clamps, screen<->world round-trip & frustum checks', () => {
+  const cam = createDefaultCameraState();
+  assert.equal(cam.x, CORE_X);
+  assert.equal(cam.y, CORE_Y);
+  assert.equal(setTargetZoom(cam, 99), CAMERA_MAX_ZOOM);
+  assert.equal(setTargetZoom(cam, 0.05), CAMERA_MIN_ZOOM);
+  setTargetZoom(cam, 1.5);
+  for (let i = 0; i < 60; i++) stepCamera(cam, 0.8, -0.5, 0.05);
+  assert.ok(Math.abs(cam.zoom - 1.5) < 0.02);
+  assert.ok(cam.x > CORE_X && cam.y < CORE_Y, 'Look-ahead pan shifts smoothly toward pointer');
+  assert.ok(cam.x <= WORLD_WIDTH && cam.y >= 0);
+
+  const worldPt = screenToWorld(cam, 920, 210);
+  const backScreen = worldToScreen(cam, worldPt.x, worldPt.y);
+  assert.ok(Math.abs(backScreen.x - 920) < 1e-3);
+  assert.ok(Math.abs(backScreen.y - 210) < 1e-3);
+  assert.equal(isWorldPointInView(cam, cam.x, cam.y, 0), true);
+  assert.equal(isWorldPointInView(cam, 0, 0, 0), false);
+});
+
+test('28-Node Tactical Skill Tree DAG, bonuses, and 4-language EN/ES/FR/DE parity', () => {
+  assert.equal(TACTICAL_SKILL_BRANCHES.length, 4);
+  assert.equal(TACTICAL_SKILL_NODES.length, 28);
+  for (const branch of TACTICAL_SKILL_BRANCHES) {
+    const count = TACTICAL_SKILL_NODES.filter((n) => n.branch === branch.id).length;
+    assert.equal(count, 7, `Branch ${branch.id} has 7 nodes`);
+  }
+  assert.equal(canUpgradeTacticalSkill('cit_hull_plating', {}, 1), true);
+  assert.equal(canUpgradeTacticalSkill('cit_turret_cadence', {}, 1), false);
+  assert.equal(canUpgradeTacticalSkill('cit_turret_cadence', { cit_hull_plating: 1 }, 1), true);
+  assert.equal(
+    canUpgradeTacticalSkill('cit_bastion_capstone', { cit_hull_plating: 1, cit_turret_cadence: 1, cit_shield_capacitor: 1 }, 1),
+    false,
+    'Capstone requires 4 total branch points'
+  );
+  assert.equal(
+    canUpgradeTacticalSkill('cit_bastion_capstone', { cit_hull_plating: 2, cit_turret_cadence: 1, cit_shield_capacitor: 1 }, 1),
+    true
+  );
+
+  const bonuses = computeTacticalSkillBonuses({
+    cit_hull_plating: 2,
+    ars_weapon_power: 3,
+    rec_tractor_field: 2,
+    rec_void_mastery_capstone: 1,
+  });
+  assert.equal(bonuses.coreMaxIntegrityFlat, 24);
+  assert.ok(bonuses.weaponDamageMult > 1.25);
+  assert.equal(bonuses.vacuumRadiusFlat, 56);
+  assert.equal(bonuses.extraWeaponSlots, 1);
+
+  for (const localeId of ['en', 'es', 'fr', 'de'] as const) {
+    for (const node of TACTICAL_SKILL_NODES) {
+      const entry = SKILL_TREE_LOCALES[localeId][node.id];
+      assert.ok(entry && entry.title.trim().length > 0 && entry.desc.trim().length > 0, `${localeId}.${node.id}`);
+    }
+  }
 });

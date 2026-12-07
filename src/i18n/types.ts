@@ -25,9 +25,62 @@ export interface TranslationDictionary {
   hudOcReady: string;
   hudExtract: string;
   hudFuse: string;
+  hudSkills: string;
   hudStudio: string;
   hudSlotEmpty: string;
   hudPassive: string;
+
+  // Tactical Skill Tree (28 Nodes)
+  skillsTitle: string;
+  skillsSubtitle: string;
+  skillsUnspent: string;
+  skillsUpgradeBtn: string;
+  skillsMaxed: string;
+  skillsLocked: string;
+  skillsNoSp: string;
+  skillsRequires: string;
+  skillsBranchMin: string;
+  skillsPreviewHint: string;
+  branchCitadel: string;
+  branchCitadelSub: string;
+  branchArsenal: string;
+  branchArsenalSub: string;
+  branchReactor: string;
+  branchReactorSub: string;
+  branchRecon: string;
+  branchReconSub: string;
+
+  // 4-Step Interactive Tutorial
+  tutorialBadge: string;
+  tutorialSkip: string;
+  tutorialNext: string;
+  tutorialDone: string;
+  tutorialReplayBtn: string;
+  tutorialStep1Title: string;
+  tutorialStep1Desc: string;
+  tutorialStep2Title: string;
+  tutorialStep2Desc: string;
+  tutorialStep3Title: string;
+  tutorialStep3Desc: string;
+  tutorialStep4Title: string;
+  tutorialStep4Desc: string;
+
+  // Research Lattice Panel Chrome
+  treeTitle: string;
+  treeShards: string;
+  treeAll: string;
+  treeGridView: string;
+  treeRadialView: string;
+  treeEnterRun: string;
+  treeOperators: string;
+  treeUnlocked: string;
+  treeCost: string;
+  treeRank: string;
+  treeRequires: string;
+  treeComplete: string;
+  treePrereqLocked: string;
+  treeResearchBtn: string;
+  treeActiveProfile: string;
 
   // Pause & Modals
   pauseTag: string;

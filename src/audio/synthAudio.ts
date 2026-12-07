@@ -124,16 +124,24 @@ export class SynthAudio {
         }
         break;
       case 'shatter':
-        this.playShatter(evt.archetype, gainScale);
+        if (!this.tryPlayBankWithThrottle('shatter', 0.28 * gainScale, 45, 0.08)) {
+          this.playShatter(evt.archetype, gainScale);
+        }
         break;
       case 'corruptor_drain':
-        this.playHeavySweep(140, 38, 0.18, 0.22 * gainScale);
+        if (!this.tryPlayBankWithThrottle('corruptor_drain', 0.32 * gainScale, 110, 0.04)) {
+          this.playHeavySweep(140, 38, 0.18, 0.22 * gainScale);
+        }
         break;
       case 'core_hit':
-        this.playHeavySweep(120, 36, 0.22, 0.25 * gainScale);
+        if (!this.tryPlayBankWithThrottle('core_hit', 0.42 * gainScale, 90, 0.04)) {
+          this.playHeavySweep(120, 36, 0.22, 0.25 * gainScale);
+        }
         break;
       case 'core_critical':
-        this.playChimeSequence([311.13, 277.18], 0.09, gainScale);
+        if (!this.tryPlayBankWithThrottle('core_critical', 0.38 * gainScale, 450, 0)) {
+          this.playChimeSequence([311.13, 277.18], 0.09, gainScale);
+        }
         break;
       case 'level_up':
         if (!this.tryPlayBankWithThrottle('level_up', 0.45 * gainScale, 250, 0)) {
@@ -151,7 +159,9 @@ export class SynthAudio {
         }
         break;
       case 'elite_spawn':
-        this.playHeavySweep(95, 210, 0.26, 0.16 * gainScale);
+        if (!this.tryPlayBankWithThrottle('elite_spawn', 0.44 * gainScale, 400, 0)) {
+          this.playHeavySweep(95, 210, 0.26, 0.16 * gainScale);
+        }
         break;
       case 'boss_phase':
         if (!this.tryPlayBankWithThrottle('boss_phase', 0.5 * gainScale, 300, 0)) {
@@ -250,6 +260,7 @@ export class SynthAudio {
     this.unlock();
     const gainScale = this.getEffectiveGain();
     if (!this.ctx || gainScale <= 0.001) return;
+    if (this.bank.playSample(this.ctx, 'upgrade_purchase', 0.36 * gainScale, 0.02)) return;
     if (this.bank.playSample(this.ctx, 'comms_blip', 0.34 * gainScale, 0.03)) return;
 
     const t = this.ctx.currentTime;

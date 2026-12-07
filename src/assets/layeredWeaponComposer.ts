@@ -184,7 +184,7 @@ export class LayeredWeaponComposer {
   private readonly pngProbeAttempted = new Set<string>();
   private readonly loadedPngImages = new Map<string, HTMLImageElement>();
   private readonly loadedOverlayImages = new Map<string, HTMLImageElement>();
-  private readonly turretMip64Cache = new Map<string, HTMLCanvasElement | HTMLImageElement>();
+  private readonly turretMip128Cache = new Map<string, HTMLCanvasElement | HTMLImageElement>();
   private readonly listeners = new Set<() => void>();
 
   /** Subscribes UI views to re-render when drop-in PNG layers decode asynchronously. */
@@ -218,10 +218,10 @@ export class LayeredWeaponComposer {
     }
   }
 
-  /** Returns a pre-downscaled 64x64 sprite drawable for active arena turrets when available. */
-  getTurretSpriteMip64(kindNum: number): HTMLCanvasElement | HTMLImageElement | null {
+  /** Returns a crisp 128x128 sprite drawable for active arena turrets (sharp even at 2.0x zoom). */
+  getTurretSpriteMip128(kindNum: number): HTMLCanvasElement | HTMLImageElement | null {
     const chassisId = TURRET_KIND_TO_CHASSIS[kindNum] ?? 'turret_rotary';
-    const existing = this.turretMip64Cache.get(chassisId);
+    const existing = this.turretMip128Cache.get(chassisId);
     if (existing) return existing;
 
     const fullImg = this.loadedPngImages.get(chassisId);
@@ -238,19 +238,24 @@ export class LayeredWeaponComposer {
 
     if (typeof document !== 'undefined') {
       const c = document.createElement('canvas');
-      c.width = 64;
-      c.height = 64;
+      c.width = 128;
+      c.height = 128;
       const cctx = c.getContext('2d');
       if (cctx) {
         cctx.imageSmoothingEnabled = true;
         cctx.imageSmoothingQuality = 'high';
-        cctx.drawImage(fullImg, 0, 0, 64, 64);
-        this.turretMip64Cache.set(chassisId, c);
+        cctx.drawImage(fullImg, 0, 0, 128, 128);
+        this.turretMip128Cache.set(chassisId, c);
         return c;
       }
     }
-    this.turretMip64Cache.set(chassisId, fullImg);
+    this.turretMip128Cache.set(chassisId, fullImg);
     return fullImg;
+  }
+
+  /** Backward-compatible alias delegating to the crisp 128x128 turret mip cache. */
+  getTurretSpriteMip64(kindNum: number): HTMLCanvasElement | HTMLImageElement | null {
+    return this.getTurretSpriteMip128(kindNum);
   }
 
   private invalidateCachePrefix(chassisId: string): void {

@@ -9,11 +9,11 @@ import {
   type SwarmPatternId,
 } from '../domain/swarmPatterns';
 import {
-  ARENA_HEIGHT,
-  ARENA_WIDTH,
   CORE_RADIUS,
   CORE_X,
   CORE_Y,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
   type DiveTelegraphView,
   type FlightTrailView,
 } from '../renderer/rendererTypes';
@@ -23,6 +23,7 @@ export const MAX_NODES = 128;
 export const MAX_PENDING_SPAWNS = 24;
 export const MAX_FLIGHT_TRAILS = MAX_NODES * 3;
 export const DIVE_TELEGRAPH_DUR = 0.75;
+export const SNIPER_CHARGE_DUR_SEC = 1.4;
 
 export interface NodeSlot {
   active: boolean;
@@ -88,6 +89,9 @@ export interface NodeSlot {
   holdTimer: number;
   telegraphTimer: number;
   boltCooldown: number;
+  canShoot: boolean;
+  isSniper: boolean;
+  aimChargeSec: number;
   trailX0: number;
   trailY0: number;
   trailX1: number;
@@ -117,6 +121,7 @@ export interface PatternStepOutcome {
   hitCore: boolean;
   fireBoltCount: number;
   fireSpread: number;
+  fireSniperLance: boolean;
 }
 
 /** Allocates a blank pre-sized NodeSlot with zero runtime heap churn. */
@@ -184,6 +189,9 @@ export function createEmptyNodeSlot(): NodeSlot {
     holdTimer: 2,
     telegraphTimer: 0,
     boltCooldown: 4.5,
+    canShoot: false,
+    isSniper: false,
+    aimChargeSec: 0,
     trailX0: 0,
     trailY0: 0,
     trailX1: 0,
@@ -220,10 +228,13 @@ export function resetNodeFlightState(slot: NodeSlot): void {
   slot.curveT = 0;
   slot.curveDur = 2;
   slot.formAngle = Math.atan2(slot.y - CORE_Y, slot.x - CORE_X);
-  slot.formRadius = 255;
+  slot.formRadius = 380;
   slot.holdTimer = 0;
   slot.telegraphTimer = 0;
-  slot.boltCooldown = 4.5;
+  slot.boltCooldown = 4.2;
+  slot.canShoot = false;
+  slot.isSniper = false;
+  slot.aimChargeSec = 0;
   slot.trailCount = 0;
   slot.trailSampleAccum = 0;
   slot.paintTimer = 0;
@@ -247,8 +258,8 @@ export function configurePatternNode(
     targetAngle,
     formRadius,
     sweepSide,
-    ARENA_WIDTH,
-    ARENA_HEIGHT,
+    WORLD_WIDTH,
+    WORLD_HEIGHT,
     CORE_X,
     CORE_Y
   );
@@ -419,29 +430,29 @@ function stepSlingshot(
   cursorY: number
 ): void {
   const tAng = node.formAngle + node.ageSec * 0.9;
-  const tx = CORE_X + Math.cos(tAng) * 290;
-  const ty = CORE_Y + Math.sin(tAng * 2) * 175;
+  const tx = CORE_X + Math.cos(tAng) * 440;
+  const ty = CORE_Y + Math.sin(tAng * 2) * 280;
   let vx = (tx - node.x) * 1.4;
   let vy = (ty - node.y) * 1.4;
 
   const dxC = node.x - cursorX;
   const dyC = node.y - cursorY;
   const distCursor = Math.hypot(dxC, dyC);
-  if (distCursor < 155 && distCursor > 1e-4) {
-    vx += (dxC / distCursor) * 140;
-    vy += (dyC / distCursor) * 140;
+  if (distCursor < 175 && distCursor > 1e-4) {
+    vx += (dxC / distCursor) * 165;
+    vy += (dyC / distCursor) * 165;
   }
 
   const spd = Math.hypot(vx, vy) || 1;
-  const cap = 104 * slowMult;
+  const cap = 128 * slowMult;
   if (spd > cap) {
     vx = (vx / spd) * cap;
     vy = (vy / spd) * cap;
   }
   node.vx = vx;
   node.vy = vy;
-  node.x = Math.max(32, Math.min(ARENA_WIDTH - 32, node.x + vx * simDt));
-  node.y = Math.max(32, Math.min(ARENA_HEIGHT - 32, node.y + vy * simDt));
+  node.x = Math.max(40, Math.min(WORLD_WIDTH - 40, node.x + vx * simDt));
+  node.y = Math.max(40, Math.min(WORLD_HEIGHT - 40, node.y + vy * simDt));
   if (Math.hypot(vx, vy) > 1) {
     orientNodeToward(node, Math.atan2(vy, vx), 9, simDt);
   }
@@ -452,48 +463,77 @@ function stepOrbitPatrol(
   node: NodeSlot,
   simDt: number,
   baseSpd: number,
-  slowMult: number
-): { fireBoltCount: number; fireSpread: number } {
+  slowMult: number,
+  out: PatternStepOutcome
+): void {
   const dir = node.phase > Math.PI ? -1 : 1;
   if (node.archetype === 'elite_vortex') {
     const t = node.ageSec * 0.72 + node.phase;
-    const tx = CORE_X + Math.cos(t) * 270;
-    const ty = CORE_Y + Math.sin(t * 2) * 165;
+    const tx = CORE_X + Math.cos(t) * 420;
+    const ty = CORE_Y + Math.sin(t * 2) * 260;
     node.vx = (tx - node.x) * 2.2 * slowMult;
     node.vy = (ty - node.y) * 2.2 * slowMult;
   } else {
-    const targetR = node.isElite ? 215 : 255;
+    const targetR = node.isSniper
+      ? 760 + (node.phase / (Math.PI * 2)) * 280
+      : node.isElite
+        ? 330
+        : 360;
     const dx = CORE_X - node.x;
     const dy = CORE_Y - node.y;
     const dist = Math.hypot(dx, dy) || 1;
     const nx = dx / dist;
     const ny = dy / dist;
     const radialErr = dist - targetR;
-    node.vx = -ny * dir * baseSpd * 0.9 + nx * radialErr * 0.8;
-    node.vy = nx * dir * baseSpd * 0.9 + ny * radialErr * 0.8;
+    const orbitMult = node.isSniper && node.aimChargeSec > 0 ? 0.35 : 0.92;
+    node.vx = -ny * dir * baseSpd * orbitMult + nx * radialErr * 0.75;
+    node.vy = nx * dir * baseSpd * orbitMult + ny * radialErr * 0.75;
   }
 
-  node.x = Math.max(36, Math.min(ARENA_WIDTH - 36, node.x + node.vx * simDt));
-  node.y = Math.max(36, Math.min(ARENA_HEIGHT - 36, node.y + node.vy * simDt));
+  node.x = Math.max(48, Math.min(WORLD_WIDTH - 48, node.x + node.vx * simDt));
+  node.y = Math.max(48, Math.min(WORLD_HEIGHT - 48, node.y + node.vy * simDt));
   orientNodeToward(node, Math.atan2(CORE_Y - node.y, CORE_X - node.x), 7, simDt);
 
+  // Outer-perimeter Void Sniper: 1.4s crimson laser telegraph followed by high-velocity Void Lance
+  if (node.isSniper) {
+    if (node.aimChargeSec > 0) {
+      node.aimChargeSec += simDt * slowMult;
+      if (node.aimChargeSec >= SNIPER_CHARGE_DUR_SEC) {
+        node.aimChargeSec = 0;
+        node.boltCooldown = 4.2;
+        out.fireSniperLance = true;
+      }
+      return;
+    }
+    node.boltCooldown -= simDt * slowMult;
+    if (node.boltCooldown <= 0) {
+      node.aimChargeSec = 0.02;
+    }
+    return;
+  }
+
   node.boltCooldown -= simDt * slowMult;
-  if (node.boltCooldown > 0) return { fireBoltCount: 0, fireSpread: 0 };
+  if (node.boltCooldown > 0) return;
 
   if (node.archetype === 'elite_vortex') {
-    node.boltCooldown = 4.6;
-    return { fireBoltCount: 3, fireSpread: 0.24 };
+    node.boltCooldown = 4.2;
+    out.fireBoltCount = 3;
+    out.fireSpread = 0.24;
+    return;
   }
   if (node.archetype === 'elite_aegis') {
-    node.boltCooldown = 4.8;
-    return { fireBoltCount: 2, fireSpread: 0.22 };
+    node.boltCooldown = 4.3;
+    out.fireBoltCount = 2;
+    out.fireSpread = 0.22;
+    return;
   }
-  node.boltCooldown = 4.5;
-  return { fireBoltCount: 1, fireSpread: 0 };
+  node.boltCooldown = 4.0;
+  out.fireBoltCount = 1;
+  out.fireSpread = 0;
 }
 
 /**
- * Steps one active non-boss enemy along its squadron flight phase.
+ * Steps one active non-boss enemy along its squadron flight phase (zero-GC out-param).
  */
 export function stepPatternNodeMovement(
   node: NodeSlot,
@@ -502,29 +542,36 @@ export function stepPatternNodeMovement(
   slowMult: number,
   vortexActive: boolean,
   cursorX: number,
-  cursorY: number
+  cursorY: number,
+  out: PatternStepOutcome
 ): PatternStepOutcome {
+  out.hitCore = false;
+  out.fireBoltCount = 0;
+  out.fireSpread = 0;
+  out.fireSniperLance = false;
+
   if (node.flightPhase === 'entry_curve') {
     stepEntryCurve(node, simDt, slowMult);
-    return { hitCore: false, fireBoltCount: 0, fireSpread: 0 };
+    return out;
   }
   if (node.flightPhase === 'formation_hold') {
     stepFormationHold(node, simDt, slowMult);
-    return { hitCore: false, fireBoltCount: 0, fireSpread: 0 };
+    stepRangedFormationFire(node, simDt, slowMult, out);
+    return out;
   }
   if (node.flightPhase === 'dive_telegraph') {
     orientNodeToward(node, Math.atan2(CORE_Y - node.y, CORE_X - node.x), 12, simDt);
     node.telegraphTimer -= simDt * slowMult;
     if (node.telegraphTimer <= 0) node.flightPhase = 'dive_attack';
-    return { hitCore: false, fireBoltCount: 0, fireSpread: 0 };
+    return out;
   }
   if (node.flightPhase === 'slingshot') {
     stepSlingshot(node, simDt, slowMult, cursorX, cursorY);
-    return { hitCore: false, fireBoltCount: 0, fireSpread: 0 };
+    return out;
   }
   if (node.flightPhase === 'orbit_patrol') {
-    const fire = stepOrbitPatrol(node, simDt, baseSpd, slowMult);
-    return { hitCore: false, ...fire };
+    stepOrbitPatrol(node, simDt, baseSpd, slowMult, out);
+    return out;
   }
 
   const dx = CORE_X - node.x;
@@ -532,25 +579,49 @@ export function stepPatternNodeMovement(
   const dist = Math.hypot(dx, dy) || 1;
   if (node.flightPhase === 'dive_attack') {
     const vel = computeDiveSpiralVelocity(dx, dy, dist, baseSpd, node.ageSec, node.phase);
-    node.vx = vel.vx + (vortexActive ? (dx / dist) * 12 : 0);
-    node.vy = vel.vy + (vortexActive ? (dy / dist) * 12 : 0);
+    node.vx = vel.vx + (vortexActive ? (dx / dist) * 14 : 0);
+    node.vy = vel.vy + (vortexActive ? (dy / dist) * 14 : 0);
     orientNodeToward(node, Math.atan2(node.vy, node.vx), 10, simDt);
     sampleNodeTrail(node, simDt);
   } else {
     const nx = dx / dist;
     const ny = dy / dist;
-    const weave = node.archetype === 'square' ? Math.sin(node.phase * 2.2) * 14 : 0;
-    node.vx = nx * baseSpd - ny * weave + (vortexActive && !node.isElite ? nx * 10 : 0);
-    node.vy = ny * baseSpd + nx * weave + (vortexActive && !node.isElite ? ny * 10 : 0);
+    const weave = node.archetype === 'square' ? Math.sin(node.phase * 2.2) * 16 : 0;
+    node.vx = nx * baseSpd - ny * weave + (vortexActive && !node.isElite ? nx * 12 : 0);
+    node.vy = ny * baseSpd + nx * weave + (vortexActive && !node.isElite ? ny * 12 : 0);
     orientNodeToward(node, Math.atan2(dy, dx), 7, simDt);
   }
   node.x += node.vx * simDt;
   node.y += node.vy * simDt;
-  return {
-    hitCore: dist <= CORE_RADIUS + node.radius * 0.72,
-    fireBoltCount: 0,
-    fireSpread: 0,
-  };
+
+  // Aggressive Raider & Armored Bastion ranged fire during approach/direct movement
+  if (node.canShoot && dist <= (node.archetype === 'hex' ? 780 : 720) && dist > CORE_RADIUS + 85) {
+    stepRangedFormationFire(node, simDt, slowMult, out);
+  }
+
+  out.hitCore = dist <= CORE_RADIUS + node.radius * 0.72;
+  return out;
+}
+
+function stepRangedFormationFire(
+  node: NodeSlot,
+  simDt: number,
+  slowMult: number,
+  out: PatternStepOutcome
+): void {
+  if (!node.canShoot) return;
+  node.boltCooldown -= simDt * slowMult;
+  if (node.boltCooldown > 0) return;
+
+  if (node.archetype === 'hex') {
+    node.boltCooldown = 4.2;
+    out.fireBoltCount = 2;
+    out.fireSpread = 0.24;
+  } else if (node.archetype === 'square') {
+    node.boltCooldown = 3.8 + (node.phase % 1.0);
+    out.fireBoltCount = 1;
+    out.fireSpread = 0;
+  }
 }
 
 /**

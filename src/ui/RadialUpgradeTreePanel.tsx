@@ -7,6 +7,7 @@ import {
   type UpgradeNodeSO,
 } from '../domain/breachDomain';
 import type { HudSnapshot } from '../engine/signalBreacherEngine';
+import { useI18n } from '../i18n/i18n';
 
 interface RadialUpgradeTreePanelProps {
   hud: HudSnapshot;
@@ -48,6 +49,7 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
   onLaunchNextRun,
   onReturnToTitle,
 }) => {
+  const { t } = useI18n();
   const [selectedId, setSelectedId] = useState<string>(UPGRADE_NODES[0].upgradeId);
   const [branchFilter, setBranchFilter] = useState<'All' | UpgradeBranch>('All');
   const [viewMode, setViewMode] = useState<'radial' | 'grid'>('radial');
@@ -84,13 +86,13 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 border-b border-[var(--sb-border)] bg-[var(--sb-surface)]">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs sm:text-sm font-bold tracking-wide text-[var(--sb-accent)] font-mono">
-            RESEARCH LATTICE
+            {t('treeTitle')}
           </span>
           <span
             className="px-2 py-0.5 rounded bg-[var(--sb-secondary-soft)] border border-[var(--sb-border-accent)] text-[var(--sb-accent)] font-mono text-xs font-bold tabular-nums"
             data-testid="tree-wallet-shards"
           >
-            {hud.walletShards} SHARDS
+            {t('treeShards', { n: hud.walletShards })}
           </span>
           <span className="text-xs font-mono text-[var(--sb-text-muted)] tabular-nums">
             {hud.unlockedNodes}/20
@@ -115,7 +117,7 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
                     : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)] text-[var(--sb-text-muted)] hover:text-[var(--sb-text)]'
                 }`}
               >
-                {b}
+                {b === 'All' ? t('treeAll') : b}
               </button>
             );
           })}
@@ -130,7 +132,7 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
             }}
             className="ml-1 px-2.5 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-elevated)] hover:border-[var(--sb-accent)] text-xs font-mono text-[var(--sb-text)] cursor-pointer"
           >
-            {viewMode === 'radial' ? 'Grid View' : 'Radial View'}
+            {viewMode === 'radial' ? t('treeGridView') : t('treeRadialView')}
           </button>
 
           {viewMode === 'radial' && (
@@ -171,7 +173,7 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
             }}
             className="ml-2 px-3.5 py-1 rounded bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] text-[var(--sb-accent-contrast)] font-bold text-xs cursor-pointer"
           >
-            Enter Run #{hud.runNumber + 1}
+            {t('treeEnterRun', { run: hud.runNumber + 1 })}
           </button>
           <button
             type="button"
@@ -182,7 +184,7 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
             }}
             className="px-2.5 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-text-muted)] text-[var(--sb-text-secondary)] text-xs cursor-pointer"
           >
-            Operators
+            {t('treeOperators')}
           </button>
         </div>
       </div>
@@ -365,12 +367,12 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
                     </div>
                     <div className="text-[11px] font-mono mt-1 tabular-nums">
                       {maxed ? (
-                        <span className="text-emerald-400">UNLOCKED</span>
+                        <span className="text-emerald-400">{t('treeUnlocked')}</span>
                       ) : !unlocked ? (
-                        <span className="text-[var(--sb-text-muted)]">LOCKED</span>
+                        <span className="text-[var(--sb-text-muted)]">{t('titleLocked')}</span>
                       ) : (
                         <span className={canBuy ? 'text-[var(--sb-accent)]' : 'text-[var(--sb-text-muted)]'}>
-                          Cost: {cost}
+                          {t('treeCost', { n: cost })}
                         </span>
                       )}
                     </div>
@@ -396,7 +398,7 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
             </h3>
 
             <div className="text-xs font-mono text-[var(--sb-text-secondary)] mb-2.5 tabular-nums">
-              Rank {selectedLevel} / {selectedNode.maxLevel}
+              {t('treeRank', { lvl: selectedLevel, max: selectedNode.maxLevel })}
             </div>
 
             <p className="text-xs text-[var(--sb-text-secondary)] leading-relaxed mb-3 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] p-2.5">
@@ -405,8 +407,11 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
 
             {selectedNode.parentId && !selectedUnlocked && (
               <div className="text-[11px] font-mono text-rose-400 mb-3">
-                Requires:{' '}
-                {UPGRADE_NODE_MAP.get(selectedNode.parentId)?.displayName ?? selectedNode.parentId}
+                {t('treeRequires', {
+                  name:
+                    UPGRADE_NODE_MAP.get(selectedNode.parentId)?.displayName ??
+                    selectedNode.parentId,
+                })}
               </div>
             )}
 
@@ -428,16 +433,16 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
               }`}
             >
               {selectedMaxed
-                ? 'RESEARCH COMPLETE'
+                ? t('treeComplete')
                 : !selectedUnlocked
-                ? 'PREREQUISITE LOCKED'
-                : `RESEARCH (${selectedCost} SHARDS)`}
+                ? t('treePrereqLocked')
+                : t('treeResearchBtn', { cost: selectedCost })}
             </button>
           </div>
 
           <div className="mt-4 pt-3 border-t border-[var(--sb-border)]">
             <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--sb-text-muted)] mb-2">
-              Active Research Profile
+              {t('treeActiveProfile')}
             </div>
             <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px] font-mono tabular-nums">
               <span className="text-[var(--sb-text-muted)]">Attacks Pool:</span>

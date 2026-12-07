@@ -10,29 +10,33 @@ layout(location = 3) in float aFxKind;
 
 uniform vec2 uShakeOffset;
 uniform vec2 uArenaSize;
+uniform vec3 uCameraView; // camX, camY, zoom
 
 out vec2 vLocalPx;
 out vec4 vGeom;
 out vec4 vColorAlpha;
 out float vFxKind;
+out float vZoom;
 
 void main() {
   vGeom = aGeom;
   vColorAlpha = aColorAlpha;
   vFxKind = aFxKind;
+  float zoom = max(0.45, uCameraView.z);
+  vZoom = zoom;
 
-  vec2 worldCenter = aGeom.xy + uShakeOffset;
+  vec2 worldCenter = aGeom.xy;
   vec2 worldOffset = vec2(0.0);
 
   if (aFxKind < 0.5) {
     // 0: Shockwave Ring (x, y, radius, thickness)
-    float ext = aGeom.z + aGeom.w * 2.0 + 10.0;
+    float ext = aGeom.z + aGeom.w * 2.0 + 10.0 / zoom;
     worldOffset = aUnitPos * ext;
     vLocalPx = worldOffset;
   } else if (aFxKind < 1.5) {
     // 1: Lightning Capsule Segment (midX, midY, angle, halfLen)
     float halfLen = aGeom.w;
-    float halfThick = 10.0;
+    float halfThick = 10.0 / zoom;
     vec2 local = vec2(aUnitPos.x * (halfLen + halfThick), aUnitPos.y * halfThick);
     float c = cos(aGeom.z);
     float s = sin(aGeom.z);
@@ -40,20 +44,21 @@ void main() {
     vLocalPx = local;
   } else if (aFxKind < 2.5) {
     // 2: Dual Cursor Reticle (cursorX, cursorY, vacuumRadius, scannerRadius)
-    float ext = max(aGeom.z, aGeom.w) + 10.0;
+    float ext = max(aGeom.z, aGeom.w) + 10.0 / zoom;
     worldOffset = aUnitPos * ext;
     vLocalPx = worldOffset;
   } else {
     // 3: Instanced Glowing Spark Particle (x, y, radius, unused)
-    float ext = aGeom.z * 2.4 + 2.0;
+    float ext = aGeom.z * 2.4 + 2.0 / zoom;
     worldOffset = aUnitPos * ext;
     vLocalPx = worldOffset;
   }
 
   vec2 worldPos = worldCenter + worldOffset;
+  vec2 screenPos = (worldPos - uCameraView.xy) * zoom + uArenaSize * 0.5 + uShakeOffset;
   vec2 ndc = vec2(
-    (worldPos.x / uArenaSize.x) * 2.0 - 1.0,
-    1.0 - (worldPos.y / uArenaSize.y) * 2.0
+    (screenPos.x / uArenaSize.x) * 2.0 - 1.0,
+    1.0 - (screenPos.y / uArenaSize.y) * 2.0
   );
   gl_Position = vec4(ndc, 0.0, 1.0);
 }
@@ -66,6 +71,7 @@ in vec2 vLocalPx;
 in vec4 vGeom;
 in vec4 vColorAlpha;
 in float vFxKind;
+in float vZoom;
 
 uniform float uTimeSec;
 uniform float uGlowBoost;
@@ -116,19 +122,20 @@ void main() {
     return;
   }
 
-  // Dual Cursor Reticle
+  // Dual Cursor Reticle (zoom-invariant screen crispness)
+  float invZ = 1.0 / max(0.45, vZoom);
   float rVac = vGeom.z;
   float rScan = vGeom.w;
   float dist = length(vLocalPx);
   float angle = atan(vLocalPx.y, vLocalPx.x);
 
   float dash = step(0.0, sin(angle * 22.0 + uTimeSec * 1.6));
-  float vacRing = (1.0 - smoothstep(0.4, 1.7, abs(dist - rVac))) * dash * 0.46;
+  float vacRing = (1.0 - smoothstep(0.4 * invZ, 1.7 * invZ, abs(dist - rVac))) * dash * 0.48;
 
-  float scanFill = (1.0 - smoothstep(rScan - 1.5, rScan, dist)) * 0.065;
-  float scanRim = (1.0 - smoothstep(0.5, 1.8, abs(dist - rScan))) * 0.88;
+  float scanFill = (1.0 - smoothstep(rScan - 1.5 * invZ, rScan, dist)) * 0.065;
+  float scanRim = (1.0 - smoothstep(0.5 * invZ, 1.8 * invZ, abs(dist - rScan))) * 0.90;
 
-  float centerDot = (1.0 - smoothstep(2.2, 3.6, dist)) * 0.95;
+  float centerDot = (1.0 - smoothstep(2.4 * invZ, 3.8 * invZ, dist)) * 0.95;
 
   vec3 vacRingCol = uReticleSecondary;
   vec3 scanCol = uReticlePrimary;

@@ -8,7 +8,14 @@ import {
   pickRunDebriefComms,
 } from './storyContent';
 import { SignalBreacherEngine } from '../engine/signalBreacherEngine';
-import { ARENA_HEIGHT, ARENA_WIDTH, CORE_X, CORE_Y } from '../renderer/rendererTypes';
+import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
+  CORE_X,
+  CORE_Y,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+} from '../renderer/rendererTypes';
 
 test('Story registry covers all 6 sectors, 4 operators, level-ups, and run outcomes with valid portrait slots', () => {
   const sectors: Array<1 | 2 | 3 | 4 | 5 | 6> = [1, 2, 3, 4, 5, 6];
@@ -69,7 +76,7 @@ test('Story Beat pause gate freezes simulation until advanced or skipped', () =>
   assert.equal(engine.getPendingStoryBeat(), null);
 });
 
-test('Galaga squadron waves transition through entry -> hold -> dive within 1280x720 bounds', () => {
+test('Galaga squadron waves transition through entry -> hold -> dive within 3200x1800 Deep Void bounds', () => {
   const engine = new SignalBreacherEngine(8080);
   engine.startRun('op_architect'); // Uses drones around Core; keeps outer squadrons visible
 
@@ -81,11 +88,39 @@ test('Galaga squadron waves transition through entry -> hold -> dive within 1280
   const frame = engine.getRenderFrame();
   assert.equal(ARENA_WIDTH, 1280);
   assert.equal(ARENA_HEIGHT, 720);
+  assert.equal(WORLD_WIDTH, 3200);
+  assert.equal(WORLD_HEIGHT, 1800);
   assert.ok(frame.nodes.count >= 2);
   for (let i = 0; i < frame.nodes.count; i++) {
-    assert.ok(frame.nodes.x[i] >= 0 && frame.nodes.x[i] <= ARENA_WIDTH);
-    assert.ok(frame.nodes.y[i] >= 0 && frame.nodes.y[i] <= ARENA_HEIGHT);
+    assert.ok(frame.nodes.x[i] >= 0 && frame.nodes.x[i] <= WORLD_WIDTH);
+    assert.ok(frame.nodes.y[i] >= 0 && frame.nodes.y[i] <= WORLD_HEIGHT);
   }
+});
+
+test('Void Sniper orbits outer perimeter with 1.4s laser sightline, fires fast Void Lance, and respects Shock interrupt', () => {
+  const engine = new SignalBreacherEngine(5511);
+  engine.startRun('op_salvager');
+  engine.setCursor(120, 120); // Keep cursor far away from sniper
+
+  const sniperIdx = engine.spawnVoidSniper(CORE_X + 860, CORE_Y);
+  assert.ok(sniperIdx >= 0);
+
+  let sawSniperBeam = false;
+  let sawFastLance = false;
+  for (let i = 0; i < 70; i++) {
+    engine.step(0.05);
+    const frame = engine.getRenderFrame();
+    if (frame.sniperBeams.count > 0) sawSniperBeam = true;
+    for (let p = 0; p < frame.projectiles.count; p++) {
+      if (frame.projectiles.ptype[p] === 3 && frame.projectiles.radius[p] >= 10) {
+        sawFastLance = true;
+      }
+    }
+    // Sniper should never project close-range Corruptor drain tether
+    assert.equal(frame.corruptorTethers.count, 0);
+  }
+  assert.equal(sawSniperBeam, true, 'Void Sniper projects crimson charge beam before firing');
+  assert.equal(sawFastLance, true, 'Void Sniper fires high-velocity Void Lance projectile');
 });
 
 test('Enemy Void Plasma Bolts damage Core when unchallenged and are intercepted by Overclock', () => {

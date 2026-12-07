@@ -14,14 +14,22 @@ export interface StageRectLike {
 }
 
 /**
- * Coordinates stage pointer aiming and simultaneous one-finger OR two-thumb Hold-to-Overclock.
+ * Coordinates stage pointer aiming, simultaneous Hold-to-Overclock, and 2-finger Pinch-to-Zoom
+ * (cancelling stage Overclock hold immediately when a second finger touches down).
  */
 export class TouchControlController {
   private activeTouchPointerId: number | null = null;
+  private secondaryTouchPointerId: number | null = null;
+  private p1X = 0;
+  private p1Y = 0;
+  private p2X = 0;
+  private p2Y = 0;
+  private pinchPrevDist = 0;
+  private pinching = false;
   private stageHoldActive = false;
   private padHoldActive = false;
 
-  /** Maps client coordinates onto the logical 1280x720 arena coordinate space. */
+  /** Maps client coordinates onto the logical 1280x720 viewport coordinate space. */
   static clientToArena(clientX: number, clientY: number, rect: StageRectLike): ArenaPoint {
     if (rect.width <= 0 || rect.height <= 0) {
       return { x: ARENA_WIDTH * 0.5, y: ARENA_HEIGHT * 0.5 };
@@ -36,33 +44,82 @@ export class TouchControlController {
     return this.stageHoldActive || this.padHoldActive;
   }
 
-  /** Begins stage pointer tracking; returns whether instant Overclock should fire (mouse click). */
+  /** Returns true while a 2-finger stage pinch-to-zoom gesture is in progress. */
+  isPinching(): boolean {
+    return this.pinching;
+  }
+
+  /** Begins stage pointer tracking; cancels Overclock hold immediately if a 2nd touch begins a pinch. */
   handleStagePointerDown(
     pointerId: number,
     pointerType: string,
     button: number,
-    canInteract: boolean
-  ): { trackAim: boolean; triggerImmediatePulse: boolean } {
+    canInteract: boolean,
+    clientX = 0,
+    clientY = 0
+  ): { trackAim: boolean; triggerImmediatePulse: boolean; cancelOverclockHold: boolean } {
     if (pointerType === 'mouse') {
       if (button === 0 && canInteract) {
         this.stageHoldActive = true;
-        return { trackAim: true, triggerImmediatePulse: true };
+        return { trackAim: true, triggerImmediatePulse: true, cancelOverclockHold: false };
       }
-      return { trackAim: true, triggerImmediatePulse: false };
+      return { trackAim: true, triggerImmediatePulse: false, cancelOverclockHold: false };
     }
 
     if (this.activeTouchPointerId !== null && this.activeTouchPointerId !== pointerId) {
-      return { trackAim: false, triggerImmediatePulse: false };
+      if (this.secondaryTouchPointerId === null) {
+        this.secondaryTouchPointerId = pointerId;
+        this.p2X = clientX;
+        this.p2Y = clientY;
+        this.pinchPrevDist = Math.hypot(this.p2X - this.p1X, this.p2Y - this.p1Y);
+        this.pinching = true;
+        const wasHeld = this.stageHoldActive;
+        this.stageHoldActive = false;
+        return { trackAim: false, triggerImmediatePulse: false, cancelOverclockHold: wasHeld };
+      }
+      return { trackAim: false, triggerImmediatePulse: false, cancelOverclockHold: false };
     }
 
     this.activeTouchPointerId = pointerId;
+    this.p1X = clientX;
+    this.p1Y = clientY;
     this.stageHoldActive = canInteract;
-    return { trackAim: true, triggerImmediatePulse: false };
+    return { trackAim: true, triggerImmediatePulse: false, cancelOverclockHold: false };
+  }
+
+  /** Updates tracked touch positions and returns zoom scale ratio (>0) when pinching with 2 fingers. */
+  handleStagePointerMove(
+    pointerId: number,
+    pointerType: string,
+    clientX: number,
+    clientY: number
+  ): { pinchZoomDelta: number } {
+    if (pointerType === 'mouse') return { pinchZoomDelta: 0 };
+    if (pointerId === this.activeTouchPointerId) {
+      this.p1X = clientX;
+      this.p1Y = clientY;
+    } else if (pointerId === this.secondaryTouchPointerId) {
+      this.p2X = clientX;
+      this.p2Y = clientY;
+    } else {
+      return { pinchZoomDelta: 0 };
+    }
+
+    if (this.pinching && this.activeTouchPointerId !== null && this.secondaryTouchPointerId !== null) {
+      const dist = Math.hypot(this.p2X - this.p1X, this.p2Y - this.p1Y);
+      const prev = this.pinchPrevDist;
+      this.pinchPrevDist = dist;
+      if (prev > 12 && dist > 12) {
+        return { pinchZoomDelta: (dist - prev) * 0.0045 };
+      }
+    }
+    return { pinchZoomDelta: 0 };
   }
 
   /** Returns true if pointerMove should update the arena aim reticle. */
   shouldTrackMove(pointerId: number, pointerType: string): boolean {
     if (pointerType === 'mouse') return true;
+    if (this.pinching) return false;
     return this.activeTouchPointerId === pointerId;
   }
 
@@ -72,8 +129,19 @@ export class TouchControlController {
       this.stageHoldActive = false;
       return;
     }
+    if (this.secondaryTouchPointerId === pointerId) {
+      this.secondaryTouchPointerId = null;
+      this.pinching = false;
+      this.pinchPrevDist = 0;
+      return;
+    }
     if (this.activeTouchPointerId === pointerId) {
-      this.activeTouchPointerId = null;
+      this.activeTouchPointerId = this.secondaryTouchPointerId;
+      this.p1X = this.p2X;
+      this.p1Y = this.p2Y;
+      this.secondaryTouchPointerId = null;
+      this.pinching = false;
+      this.pinchPrevDist = 0;
       this.stageHoldActive = false;
     }
   }
@@ -83,9 +151,12 @@ export class TouchControlController {
     this.padHoldActive = active;
   }
 
-  /** Resets all active holds (used on pause, modal open, or run end). */
+  /** Resets all active holds and pinch tracking (used on pause, modal open, or run end). */
   reset(): void {
     this.activeTouchPointerId = null;
+    this.secondaryTouchPointerId = null;
+    this.pinching = false;
+    this.pinchPrevDist = 0;
     this.stageHoldActive = false;
     this.padHoldActive = false;
   }

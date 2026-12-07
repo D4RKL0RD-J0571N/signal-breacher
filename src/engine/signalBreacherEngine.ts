@@ -46,16 +46,30 @@ import {
   type RunCustomizationConfig,
 } from '../persistence/runConfigStore';
 import {
+  canUpgradeTacticalSkill,
+  computeTacticalSkillBonuses,
+  type TacticalSkillBonuses,
+} from '../domain/skillTreeRegistry';
+import {
   MAX_BEAMS,
   MAX_TURRETS,
+  PAINT_DURATION_SEC,
   applyTelemetryPaintSweep,
   computeOrbitCoord,
   createEmptyBeamSlot,
+  fillBeamsSoA,
   findBestAutonomousTarget,
-  stepAndFillBeams,
+  stepBeams,
   writeTurretSoAEntry,
   type ActiveBeamSlot,
 } from './autonomousSystem';
+import {
+  adjustTargetZoom,
+  createDefaultCameraState,
+  setTargetZoom,
+  stepCamera,
+  type CameraState,
+} from './cameraController';
 import {
   buildSectorStoryBeat,
   pickLevelUpComms,
@@ -67,11 +81,11 @@ import { pickSquadTemplateForStage } from '../domain/swarmPatterns';
 import { EffectsManager } from '../effects/effectsManager';
 import type { LocaleId } from '../i18n/types';
 import {
-  ARENA_HEIGHT,
-  ARENA_WIDTH,
   CORE_RADIUS,
   CORE_X,
   CORE_Y,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
   type BeamFxView,
   type CorruptorTetherView,
   type DiveTelegraphView,
@@ -81,15 +95,21 @@ import {
   type ProjectileSoAView,
   type SignalNodeSoAView,
   type SignalShardSoAView,
+  type SniperBeamView,
   type TurretSoAView,
 } from '../renderer/rendererTypes';
 import { hexToRgbTuple } from '../utils/color';
 import { lerpAngle } from '../utils/math';
-import { ShardPoolAndAudioThrottle, type ShardStepResult } from './shardPool';
+import {
+  ShardPoolAndAudioThrottle,
+  type ShardOverflowOut,
+  type ShardStepResult,
+} from './shardPool';
 import {
   MAX_FLIGHT_TRAILS,
   MAX_NODES,
   MAX_PENDING_SPAWNS,
+  SNIPER_CHARGE_DUR_SEC,
   configurePatternNode,
   createEmptyNodeSlot,
   createEmptyPendingSpawnSlot,
@@ -99,6 +119,7 @@ import {
   stepPatternNodeMovement,
   stepPendingSquadSpawns,
   type NodeSlot,
+  type PatternStepOutcome,
   type PendingSquadSpawnSlot,
 } from './swarmSimulation';
 
@@ -266,6 +287,9 @@ export interface HudSnapshot {
   unlockedCapstones: number;
   researchProfile: EffectiveResearchProfile;
   codex: CodexDiscoveryState;
+  unspentSkillPoints: number;
+  tacticalSkillRanks: Record<string, number>;
+  cameraZoom: number;
 }
 
 export interface PersistedEngineState {
@@ -432,7 +456,17 @@ export class SignalBreacherEngine {
   private offerSeq = 1;
 
   private cursorX = CORE_X;
-  private cursorY = 180;
+  private cursorY = CORE_Y - 180;
+  private readonly camera: CameraState = createDefaultCameraState();
+  private pointerNormX = 0;
+  private pointerNormY = 0;
+
+  private unspentSkillPoints = 0;
+  private tacticalSkillRanks: Record<string, number> = {};
+  private tacticalBonuses: TacticalSkillBonuses = computeTacticalSkillBonuses({});
+  private autoShieldTimerSec = 0;
+  private naniteKillAccum = 0;
+
   private spawnTimer = 0;
   private overclockCooldownRemaining = 0;
   private overclockHoldActive = false;
@@ -446,11 +480,21 @@ export class SignalBreacherEngine {
   private readonly drones: DroneSlot[];
   private readonly beams: ActiveBeamSlot[];
   private beamCursor = 0;
+  private readonly turretRecoil = new Float32Array(MAX_TURRETS);
+  private readonly turretFlash = new Float32Array(MAX_TURRETS);
+  private readonly shardOverflowScratch: ShardOverflowOut = { value: 0, xp: 0 };
+  private readonly patternOutcomeScratch: PatternStepOutcome = {
+    hitCore: false,
+    fireBoltCount: 0,
+    fireSpread: 0,
+    fireSniperLance: false,
+  };
 
   private projectileCursor = 0;
 
   private readonly shardStepResult: ShardStepResult = {
     collectedValue: 0,
+    collectedXp: 0,
     pickupsCount: 0,
     audioTriggered: false,
     audioSemitone: 0,
@@ -482,6 +526,8 @@ export class SignalBreacherEngine {
     painted: new Uint8Array(MAX_NODES),
     isElite: new Uint8Array(MAX_NODES),
     isBoss: new Uint8Array(MAX_NODES),
+    isSniper: new Uint8Array(MAX_NODES),
+    speed: new Float32Array(MAX_NODES),
   };
 
   private readonly shardSoA: SignalShardSoAView = {
@@ -526,6 +572,17 @@ export class SignalBreacherEngine {
     b: new Float32Array(MAX_TURRETS),
     kind: new Uint8Array(MAX_TURRETS),
     lockedPaint: new Uint8Array(MAX_TURRETS),
+    recoil: new Float32Array(MAX_TURRETS),
+    muzzleFlash: new Float32Array(MAX_TURRETS),
+  };
+
+  private readonly sniperBeamSoA: SniperBeamView = {
+    count: 0,
+    x1: new Float32Array(MAX_NODES),
+    y1: new Float32Array(MAX_NODES),
+    x2: new Float32Array(MAX_NODES),
+    y2: new Float32Array(MAX_NODES),
+    chargeRatio: new Float32Array(MAX_NODES),
   };
 
   private readonly beamSoA: BeamFxView = {
@@ -640,6 +697,9 @@ export class SignalBreacherEngine {
       phase: this.phase,
       shakeX: 0,
       shakeY: 0,
+      cameraX: this.camera.x,
+      cameraY: this.camera.y,
+      cameraZoom: this.camera.zoom,
       cursorX: this.cursorX,
       cursorY: this.cursorY,
       scannerRadius: 60,
@@ -673,6 +733,7 @@ export class SignalBreacherEngine {
       beams: this.beamSoA,
       floatingTexts: this.effects.floatingTextSoA,
       corruptorTethers: this.tetherSoA,
+      sniperBeams: this.sniperBeamSoA,
       diveTelegraphs: this.diveTelegraphSoA,
       flightTrails: this.flightTrailSoA,
     };
@@ -712,8 +773,79 @@ export class SignalBreacherEngine {
   }
 
   setCursor(x: number, y: number): void {
-    this.cursorX = Math.max(0, Math.min(ARENA_WIDTH, x));
-    this.cursorY = Math.max(0, Math.min(ARENA_HEIGHT, y));
+    this.cursorX = Math.max(0, Math.min(WORLD_WIDTH, x));
+    this.cursorY = Math.max(0, Math.min(WORLD_HEIGHT, y));
+  }
+
+  /** Sets clamped target camera zoom (0.45x - 2.0x). */
+  setCameraZoom(nextZoom: number): number {
+    return setTargetZoom(this.camera, nextZoom);
+  }
+
+  /** Adjusts target camera zoom by a delta step (e.g. mouse wheel or pinch). */
+  adjustCameraZoom(deltaZoom: number): number {
+    return adjustTargetZoom(this.camera, deltaZoom);
+  }
+
+  /** Feeds normalized viewport pointer offset [-1, 1] for feedback-free camera look-ahead pan. */
+  setNormalizedPointerOffset(normX: number, normY: number): void {
+    this.pointerNormX = normX;
+    this.pointerNormY = normY;
+  }
+
+  /** Returns live camera state for screen<->world coordinate projection. */
+  getCameraState(): CameraState {
+    return this.camera;
+  }
+
+  getUnspentSkillPoints(): number {
+    return this.unspentSkillPoints;
+  }
+
+  getTacticalSkillRanks(): Record<string, number> {
+    return { ...this.tacticalSkillRanks };
+  }
+
+  /** Spends 1 Tactical Skill Point on a mid-run skill tree node and applies immediate effects. */
+  purchaseTacticalSkill(skillId: string): {
+    ok: boolean;
+    newRank: number;
+    remainingSp: number;
+  } {
+    if (!canUpgradeTacticalSkill(skillId, this.tacticalSkillRanks, this.unspentSkillPoints)) {
+      return {
+        ok: false,
+        newRank: this.tacticalSkillRanks[skillId] ?? 0,
+        remainingSp: this.unspentSkillPoints,
+      };
+    }
+
+    const nextRank = (this.tacticalSkillRanks[skillId] ?? 0) + 1;
+    this.tacticalSkillRanks = { ...this.tacticalSkillRanks, [skillId]: nextRank };
+    this.unspentSkillPoints -= 1;
+    const prevMaxHpFlat = this.tacticalBonuses.coreMaxIntegrityFlat;
+    this.tacticalBonuses = computeTacticalSkillBonuses(this.tacticalSkillRanks);
+
+    const hpDelta = this.tacticalBonuses.coreMaxIntegrityFlat - prevMaxHpFlat;
+    if (hpDelta > 0) {
+      this.maxCoreIntegrity += hpDelta;
+      this.coreIntegrity = Math.min(this.maxCoreIntegrity, this.coreIntegrity + hpDelta);
+    }
+    if (skillId === 'rec_reroll_cache') {
+      this.rerollsRemaining += 1;
+      if (this.pendingChoice) {
+        this.pendingChoice = {
+          ...this.pendingChoice,
+          rerollsRemaining: this.rerollsRemaining,
+        };
+      }
+    }
+
+    return {
+      ok: true,
+      newRank: nextRank,
+      remainingSp: this.unspentSkillPoints,
+    };
   }
 
   /** Enables or releases continuous Press-and-Hold Overclock charging + magnet boost. */
@@ -764,8 +896,9 @@ export class SignalBreacherEngine {
   }
 
   private getEffectiveMaxActiveSlots(): number {
-    if (this.runConfig.mode === 'free_roam') return this.runConfig.maxActiveSlots;
-    return this.currentOperator.maxActiveSlots + this.getPassiveLevel('pas_tactical_rig');
+    const skillSlot = this.tacticalBonuses.extraWeaponSlots;
+    if (this.runConfig.mode === 'free_roam') return this.runConfig.maxActiveSlots + skillSlot;
+    return this.currentOperator.maxActiveSlots + this.getPassiveLevel('pas_tactical_rig') + skillSlot;
   }
 
   private getEffectiveMaxPassiveSlots(): number {
@@ -924,14 +1057,17 @@ export class SignalBreacherEngine {
     const pulse = this.activeAttacks.find((a) => a.delivery === 'pulse');
     const base = pulse ? pulse.radius : 60;
     return Math.round(
-      base * this.currentOperator.scannerRadiusMult * this.research.scannerRadiusMult
+      base *
+        this.currentOperator.scannerRadiusMult *
+        this.research.scannerRadiusMult *
+        this.tacticalBonuses.scannerRadiusMult
     );
   }
 
   private getEffectiveVacuumRadius(): number {
     const salvagerPassive = this.passives.find((p) => p.id === 'pas_salvage_magnet');
     const mult = salvagerPassive ? 1 + 0.45 * salvagerPassive.level : 1;
-    return Math.round(this.research.vacuumRadius * mult);
+    return Math.round(this.research.vacuumRadius * mult + this.tacticalBonuses.vacuumRadiusFlat);
   }
 
   private getEffectiveOverclockCooldown(): number {
@@ -941,10 +1077,11 @@ export class SignalBreacherEngine {
       0.85,
       Number(
         (
-          3.0 *
-          this.currentOperator.overclockCdMult *
-          this.research.overclockCooldownMult *
-          reactorMult
+          (3.0 *
+            this.currentOperator.overclockCdMult *
+            this.research.overclockCooldownMult *
+            reactorMult) /
+          this.tacticalBonuses.overclockCooldownRateMult
         ).toFixed(2)
       )
     );
@@ -957,12 +1094,12 @@ export class SignalBreacherEngine {
   private seedAmbientTitleNodes(): void {
     this.clearArenaObjects();
     const archetypes: NodeArchetype[] = ['square', 'hex', 'gold', 'corruptor'];
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 10; i++) {
       const arch = archetypes[i % archetypes.length];
       this.spawnSpecificNode(
         arch,
-        120 + this.nextRng() * (ARENA_WIDTH - 240),
-        90 + this.nextRng() * (ARENA_HEIGHT - 180)
+        CORE_X - 540 + this.nextRng() * 1080,
+        CORE_Y - 300 + this.nextRng() * 600
       );
     }
   }
@@ -981,8 +1118,11 @@ export class SignalBreacherEngine {
     for (let i = 0; i < MAX_BEAMS; i++) {
       this.beams[i].active = false;
     }
+    this.turretRecoil.fill(0);
+    this.turretFlash.fill(0);
     this.turretSoA.count = 0;
     this.beamSoA.count = 0;
+    this.sniperBeamSoA.count = 0;
     this.effects.reset();
     this.shardPool.reset(true);
     this.audioEvents.length = 0;
@@ -1036,6 +1176,11 @@ export class SignalBreacherEngine {
     this.runLevel = 1;
     this.runXp = 0;
     this.xpToNext = xpForLevel(1);
+    this.unspentSkillPoints = 0;
+    this.tacticalSkillRanks = {};
+    this.tacticalBonuses = computeTacticalSkillBonuses({});
+    this.autoShieldTimerSec = 0;
+    this.naniteKillAccum = 0;
     this.rerollsRemaining = this.currentOperator.startingRerolls + this.research.bonusRerolls;
     this.nextInstanceSeq = 1;
     this.offerSeq = 1;
@@ -1124,22 +1269,9 @@ export class SignalBreacherEngine {
   }
 
   private spawnPerimeterEnemy(archetype: NodeArchetype): number {
-    const edge = Math.floor(this.nextRng() * 4);
-    let x = 40;
-    let y = 40;
-    if (edge === 0) {
-      x = 40 + this.nextRng() * (ARENA_WIDTH - 80);
-      y = 38;
-    } else if (edge === 1) {
-      x = ARENA_WIDTH - 38;
-      y = 40 + this.nextRng() * (ARENA_HEIGHT - 80);
-    } else if (edge === 2) {
-      x = 40 + this.nextRng() * (ARENA_WIDTH - 80);
-      y = ARENA_HEIGHT - 38;
-    } else {
-      x = 38;
-      y = 40 + this.nextRng() * (ARENA_HEIGHT - 80);
-    }
+    const ang = this.nextRng() * Math.PI * 2;
+    const x = Math.max(60, Math.min(WORLD_WIDTH - 60, CORE_X + Math.cos(ang) * 960));
+    const y = Math.max(60, Math.min(WORLD_HEIGHT - 60, CORE_Y + Math.sin(ang) * 580));
     return this.spawnSpecificNode(archetype, x, y);
   }
 
@@ -1154,10 +1286,11 @@ export class SignalBreacherEngine {
   }
 
   private spawnSquadronMember(item: PendingSquadSpawnSlot): number {
-    const idx = this.spawnSpecificNode(item.archetype, CORE_X, 36);
+    const idx = this.spawnSpecificNode(item.archetype, CORE_X, 60);
     if (idx < 0) return -1;
+    const slot = this.nodes[idx];
     configurePatternNode(
-      this.nodes[idx],
+      slot,
       item.patternId,
       item.edge,
       item.targetAngle,
@@ -1166,6 +1299,17 @@ export class SignalBreacherEngine {
       item.entryDurSec,
       item.holdDurSec
     );
+    const stageNum = this.getStageNumber();
+    if (slot.archetype === 'square' && stageNum >= 2 && this.nextRng() < 0.38) {
+      slot.canShoot = true;
+      slot.boltCooldown = 2.6 + this.nextRng() * 1.4;
+    } else if (slot.archetype === 'hex') {
+      slot.canShoot = true;
+      slot.boltCooldown = 3.0 + this.nextRng() * 1.1;
+    } else if (slot.archetype === 'corruptor' && stageNum >= 2 && (item.formRadius >= 580 || this.nextRng() < 0.55)) {
+      slot.isSniper = true;
+      slot.boltCooldown = 2.2 + this.nextRng() * 1.2;
+    }
     return idx;
   }
 
@@ -1179,9 +1323,9 @@ export class SignalBreacherEngine {
         patternId: 'warden_escort',
         members: [archetype, 'square', 'square', 'square'],
         staggerSec: 0.24,
-        entryDurSec: 2.1,
+        entryDurSec: 2.5,
         holdDurSec: 2.4,
-        formRadius: 235,
+        formRadius: 380,
       },
       edge,
       baseAngle,
@@ -1198,7 +1342,10 @@ export class SignalBreacherEngine {
     count: number,
     spreadRad: number,
     speed: number,
-    damage: number
+    damage: number,
+    radius = 9,
+    duration = 9.5,
+    colorHex = '#FB7185'
   ): void {
     const baseAng = Math.atan2(CORE_Y - srcY, CORE_X - srcX);
     for (let i = 0; i < count; i++) {
@@ -1210,15 +1357,15 @@ export class SignalBreacherEngine {
         srcY,
         Math.cos(ang) * speed,
         Math.sin(ang) * speed,
-        8,
+        radius,
         damage,
         'kinetic',
         0,
         0,
         false,
         '',
-        7.5,
-        '#FB7185'
+        duration,
+        colorHex
       );
     }
   }
@@ -1234,7 +1381,7 @@ export class SignalBreacherEngine {
         this.combo += 1;
         this.comboDecayTimer = 2.6;
         if (this.combo > this.peakComboThisRun) this.peakComboThisRun = this.combo;
-        this.spawnShockwave(p.x, p.y, 4, 22, 2, 0.18, 103 / 255, 232 / 255, 249 / 255);
+        this.spawnShockwave(p.x, p.y, 4, 24, 2, 0.18, 103 / 255, 232 / 255, 249 / 255);
         this.effects.spawnParticleBurst(
           p.x,
           p.y,
@@ -1249,7 +1396,15 @@ export class SignalBreacherEngine {
         );
       }
     }
-    if (cleared > 0) this.pushAudioEvent({ type: 'bolt_intercept' });
+    if (cleared > 0) {
+      if (this.tacticalBonuses.interceptShieldBonusSec > 0) {
+        this.coreShieldTimer = Math.max(
+          this.coreShieldTimer,
+          this.tacticalBonuses.interceptShieldBonusSec
+        );
+      }
+      this.pushAudioEvent({ type: 'bolt_intercept' });
+    }
     return cleared;
   }
 
@@ -1268,8 +1423,8 @@ export class SignalBreacherEngine {
       slot.dissolveAge = 0;
       slot.archetype = archetype;
       slot.kindNum = archetypeToKindNum(archetype);
-      slot.x = Math.max(30, Math.min(ARENA_WIDTH - 30, x));
-      slot.y = Math.max(30, Math.min(ARENA_HEIGHT - 30, y));
+      slot.x = Math.max(40, Math.min(WORLD_WIDTH - 40, x));
+      slot.y = Math.max(40, Math.min(WORLD_HEIGHT - 40, y));
       slot.vx = Math.cos(angle) * bp.moveSpeed * spdMult;
       slot.vy = Math.sin(angle) * bp.moveSpeed * spdMult;
       slot.radius = bp.radius;
@@ -1309,6 +1464,13 @@ export class SignalBreacherEngine {
       slot.bossSpawnTimer = 4.5;
       slot.bossEnraged = false;
       resetNodeFlightState(slot);
+      if (archetype === 'hex') {
+        slot.canShoot = true;
+        slot.boltCooldown = 3.4;
+      } else if (archetype === 'square' && this.getStageNumber() >= 2 && this.nextRng() < 0.35) {
+        slot.canShoot = true;
+        slot.boltCooldown = 3.2;
+      }
 
       if (this.phase === RunPhase.ActiveRun) {
         this.recordCodexDiscovery('enemies', archetype, bp.label);
@@ -1318,10 +1480,22 @@ export class SignalBreacherEngine {
     return -1;
   }
 
+  /** Spawns a Void Sniper on outer orbit (also used by tests & sandbox). */
+  spawnVoidSniper(x: number, y: number): number {
+    const idx = this.spawnSpecificNode('corruptor', x, y);
+    if (idx < 0) return -1;
+    const slot = this.nodes[idx];
+    slot.isSniper = true;
+    slot.flightPhase = 'orbit_patrol';
+    slot.boltCooldown = 0.6;
+    slot.aimChargeSec = 0;
+    return idx;
+  }
+
   private spawnBossNullifier(): number {
-    const idx = this.spawnSpecificNode('boss_nullifier', CORE_X, 96);
+    const idx = this.spawnSpecificNode('boss_nullifier', CORE_X, CORE_Y - 290);
     if (idx >= 0) {
-      this.spawnFloatingText(CORE_X, 140, 'BOSS: NULLIFIER SOVEREIGN', '#F43F5E');
+      this.spawnFloatingText(CORE_X, CORE_Y - 240, 'BOSS: NULLIFIER SOVEREIGN', '#F43F5E');
       this.pushAudioEvent({ type: 'boss_phase' });
     }
     return idx;
@@ -1385,7 +1559,7 @@ export class SignalBreacherEngine {
     } else if (kind === 'wing' && this.phase === RunPhase.ActiveRun) {
       this.spawnSquadronWave(Math.max(1, this.getStageNumber()));
     } else if (kind === 'bolts' && this.phase === RunPhase.ActiveRun) {
-      this.spawnVoidBolts(CORE_X - 240, 120, 3, 0.25, 92, 4);
+      this.spawnVoidBolts(CORE_X - 240, CORE_Y - 280, 3, 0.25, 195, 4);
     }
   }
 
@@ -1559,11 +1733,13 @@ export class SignalBreacherEngine {
     const matrixLvl = this.getPassiveLevel('pas_effect_matrix');
     const durMult = 1 + 0.3 * coolantLvl + 0.15 * matrixLvl;
 
+    const extraStacks = this.tacticalBonuses.extraStatusStackCap;
     switch (payload) {
       case 'shock':
         node.shockTimer = PAYLOAD_RULES.shock.durationSec * durMult;
         if (node.archetype === 'corruptor') {
           node.tetherChargeSec = Math.max(0, node.tetherChargeSec - 0.55);
+          if (node.isSniper) node.aimChargeSec = 0;
         }
         if (node.isBoss && node.bossShockIcd <= 0 && node.bossChannelTimer > 0) {
           node.bossChannelTimer = Math.max(0, node.bossChannelTimer - 0.35);
@@ -1581,19 +1757,19 @@ export class SignalBreacherEngine {
         break;
       case 'fire':
         node.fireTimer = PAYLOAD_RULES.fire.durationSec * durMult;
-        node.fireStacks = Math.min(PAYLOAD_RULES.fire.maxStacks, node.fireStacks + 1);
+        node.fireStacks = Math.min(PAYLOAD_RULES.fire.maxStacks + extraStacks, node.fireStacks + 1);
         break;
       case 'corruption':
         node.corruptionTimer = PAYLOAD_RULES.corruption.durationSec * durMult;
         node.corruptionStacks = Math.min(
-          PAYLOAD_RULES.corruption.maxStacks,
+          PAYLOAD_RULES.corruption.maxStacks + extraStacks,
           node.corruptionStacks + 1
         );
         break;
       case 'void_leech':
         node.leechTimer = PAYLOAD_RULES.void_leech.durationSec * durMult;
         node.leechStacks = Math.min(
-          PAYLOAD_RULES.void_leech.maxStacks,
+          PAYLOAD_RULES.void_leech.maxStacks + extraStacks,
           node.leechStacks + 1
         );
         break;
@@ -1649,7 +1825,10 @@ export class SignalBreacherEngine {
       this.applyStatusFromPayload(index, payload);
     }
 
-    let dmg = rawDamage;
+    let dmg = rawDamage * this.tacticalBonuses.weaponDamageMult;
+    if (options.isAutonomousHit) {
+      dmg *= this.tacticalBonuses.turretDamageMult;
+    }
 
     // Tactical Rig power split compensation (-5% direct hit per rig rank)
     const rigLvl = this.getPassiveLevel('pas_tactical_rig');
@@ -1657,14 +1836,26 @@ export class SignalBreacherEngine {
       dmg *= Math.max(0.75, 1 - 0.05 * rigLvl);
     }
 
-    // Autonomous Telemetry Paint synergy (+25% Focus Damage & Crit vs Painted foes)
+    // Autonomous Telemetry Paint synergy (+25% Focus Damage + Tactical Skill bonus & Crit vs Painted foes)
+    if (node.paintTimer > 0 && this.tacticalBonuses.paintedDamageBonus > 0) {
+      dmg *= 1 + this.tacticalBonuses.paintedDamageBonus;
+    }
     if (options.isAutonomousHit && node.paintTimer > 0) {
       dmg *= 1.25;
-      if (this.nextRng() < 0.15 || options.ownerAttack?.modifiers.includes('mod_overcharge')) {
+      const critChance = 0.15 + this.tacticalBonuses.paintedCritChance;
+      if (this.nextRng() < critChance || options.ownerAttack?.modifiers.includes('mod_overcharge')) {
         dmg *= 1.5;
       }
-    } else if (options.ownerAttack?.modifiers.includes('mod_overcharge') && node.paintTimer > 0) {
-      dmg *= 1.15;
+    } else if (node.paintTimer > 0) {
+      if (options.ownerAttack?.modifiers.includes('mod_overcharge')) {
+        dmg *= 1.15;
+      }
+      if (
+        this.tacticalBonuses.paintedCritChance > 0 &&
+        this.nextRng() < this.tacticalBonuses.paintedCritChance
+      ) {
+        dmg *= 1.5;
+      }
     }
 
     // Operator isolated penalty (Conductor)
@@ -1725,7 +1916,7 @@ export class SignalBreacherEngine {
       this.triggerChainArcs(
         index,
         1,
-        120 * this.currentOperator.chainRangeMult,
+        120 * this.currentOperator.chainRangeMult * this.tacticalBonuses.chainRangeMult,
         finalDamage * 0.45,
         payload,
         options.ownerAttack,
@@ -1775,10 +1966,11 @@ export class SignalBreacherEngine {
       }
     }
 
-    // Void Leech siphon restore (every 4 leeched kills heals +1 Core & +0.6s shield)
+    // Void Leech siphon restore (threshold reduced by Void Siphon tactical skill)
     if (node.leechTimer > 0) {
       this.leechKillCount += 1;
-      if (this.leechKillCount >= 4) {
+      const leechNeed = Math.max(2, 4 - this.tacticalBonuses.leechThresholdReduction);
+      if (this.leechKillCount >= leechNeed) {
         this.leechKillCount = 0;
         this.coreIntegrity = Math.min(this.maxCoreIntegrity, this.coreIntegrity + 1);
         this.coreShieldTimer = Math.max(this.coreShieldTimer, 0.6);
@@ -1786,7 +1978,19 @@ export class SignalBreacherEngine {
       }
     }
 
-    // Telemetry Paint / Active Drag Bounty (+35% Shards & +25% XP vs idle kills)
+    // Citadel Repair Nanites skill proc
+    if (this.tacticalBonuses.naniteKillThreshold > 0) {
+      this.naniteKillAccum += 1;
+      if (this.naniteKillAccum >= this.tacticalBonuses.naniteKillThreshold) {
+        this.naniteKillAccum = 0;
+        if (this.coreIntegrity < this.maxCoreIntegrity) {
+          this.coreIntegrity = Math.min(this.maxCoreIntegrity, this.coreIntegrity + 1);
+          this.spawnFloatingText(CORE_X, CORE_Y - 30, '+1 NANITE REPAIR', '#38BDF8');
+        }
+      }
+    }
+
+    // Telemetry Paint / Active Drag Bounty (+35% Shards & +25% XP stored on physical Shards)
     const sDx = node.x - this.cursorX;
     const sDy = node.y - this.cursorY;
     const scanR = this.getEffectiveScannerRadius() * 1.15;
@@ -1799,9 +2003,23 @@ export class SignalBreacherEngine {
     const shardYield = isPaintedKill
       ? Math.max(node.baseShards + 1, Math.round(node.baseShards * 1.35))
       : node.baseShards;
-    const overflow = this.shardPool.spawnBurst(node.x, node.y, shardYield, () => this.nextRng());
-    if (overflow > 0) {
-      this.atRiskShardsThisRun += overflow;
+    const effectiveXp = isPaintedKill ? Math.round(node.xpYield * 1.25) : node.xpYield;
+
+    // Kills drop XP-bearing Shards instead of granting instant XP (player controls level-up timing!)
+    this.shardPool.spawnBurst(
+      node.x,
+      node.y,
+      shardYield,
+      () => this.nextRng(),
+      effectiveXp,
+      this.shardOverflowScratch
+    );
+    if (this.shardOverflowScratch.value > 0 || this.shardOverflowScratch.xp > 0) {
+      this.absorbShardsAndXp(
+        this.shardOverflowScratch.value,
+        this.shardOverflowScratch.xp,
+        'Shard Overflow'
+      );
     }
 
     this.spawnFloatingText(
@@ -1823,7 +2041,6 @@ export class SignalBreacherEngine {
       () => this.nextRng(),
       node.isElite || node.isBoss ? 3.5 : 2.6
     );
-    const effectiveXp = isPaintedKill ? Math.round(node.xpYield * 1.25) : node.xpYield;
     this.destroyedSignals.push({
       x: node.x,
       y: node.y,
@@ -1860,7 +2077,6 @@ export class SignalBreacherEngine {
       this.spawnFloatingText(CORE_X, CORE_Y - 56, 'ENDLESS BOSS BOUNTY +50!', '#34D399');
     }
 
-    this.awardXp(effectiveXp, node.isElite ? 'Elite Bounty' : isPaintedKill ? 'Painted Telemetry' : 'Combat Telemetry');
     return true;
   }
 
@@ -1962,10 +2178,15 @@ export class SignalBreacherEngine {
       );
     }
 
-    const radius = Math.round(this.getEffectiveScannerRadius() * 1.65);
+    const radius = Math.round(
+      this.getEffectiveScannerRadius() * 1.65 * this.tacticalBonuses.overclockRadiusMult
+    );
     const basePulse = this.activeAttacks.find((a) => a.delivery === 'pulse')?.damage ?? 12;
     const damage = Math.round(
-      basePulse * 2.35 * this.currentOperator.overclockDamageMult
+      basePulse *
+        2.35 *
+        this.currentOperator.overclockDamageMult *
+        this.tacticalBonuses.overclockDamageMult
     );
     const reactorLvl = this.getPassiveLevel('pas_overclock_reactor');
     const payload: StatusPayloadType | 'kinetic' = reactorLvl > 0 ? 'shock' : 'kinetic';
@@ -1999,13 +2220,37 @@ export class SignalBreacherEngine {
     let anyShattered = false;
     let detonatedPaint = false;
     this.interceptEnemyBoltsInCircle(this.cursorX, this.cursorY, radius);
+    const singularity = this.tacticalBonuses.singularityOverclock;
+    const outerRadius = singularity ? Math.round(radius * 1.28) : radius;
+    if (singularity) {
+      this.spawnShockwave(
+        this.cursorX,
+        this.cursorY,
+        24,
+        outerRadius,
+        3.2,
+        0.38,
+        244 / 255,
+        63 / 255,
+        94 / 255
+      );
+      this.interceptEnemyBoltsInCircle(this.cursorX, this.cursorY, outerRadius);
+    }
     for (let i = 0; i < MAX_NODES; i++) {
       const node = this.nodes[i];
       if (!node.active || node.dissolving) continue;
-      const dist = Math.hypot(node.x - this.cursorX, node.y - this.cursorY);
-      if (dist <= radius + node.radius) {
+      const dx = this.cursorX - node.x;
+      const dy = this.cursorY - node.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= outerRadius + node.radius) {
+        if (singularity && !node.isBoss && dist > 20) {
+          const pull = Math.min(44, dist * 0.35);
+          node.x = Math.max(40, Math.min(WORLD_WIDTH - 40, node.x + (dx / dist) * pull));
+          node.y = Math.max(40, Math.min(WORLD_HEIGHT - 40, node.y + (dy / dist) * pull));
+        }
         const hadPaint = node.paintTimer > 0;
-        const hitDmg = hadPaint ? Math.round(damage * 1.3) : damage;
+        const hitBase = dist <= radius + node.radius ? damage : Math.round(damage * 0.55);
+        const hitDmg = hadPaint ? Math.round(hitBase * 1.3) : hitBase;
         if (hadPaint) {
           node.paintTimer = 0;
           detonatedPaint = true;
@@ -2093,16 +2338,31 @@ export class SignalBreacherEngine {
     this.orbitSpinAngle = (this.orbitSpinAngle + simDt * 0.52) % (Math.PI * 2);
     this.projectilesSpawnedThisTick = 0;
 
+    for (let i = 0; i < MAX_TURRETS; i++) {
+      if (this.turretRecoil[i] > 0) {
+        this.turretRecoil[i] = Math.max(0, this.turretRecoil[i] - simDt * 7.5);
+      }
+      if (this.turretFlash[i] > 0) {
+        this.turretFlash[i] = Math.max(0, this.turretFlash[i] - simDt * 12.0);
+      }
+    }
+
     let turretWrite = 0;
     const maxTurrets = this.getEffectiveMaxTurrets();
     const turretArrayLvl = this.getPassiveLevel('pas_turret_array');
-    const rateMult = 1 + 0.18 * turretArrayLvl;
+    const rateMult = (1 + 0.18 * turretArrayLvl) * this.tacticalBonuses.turretFireRateMult;
+    const wpnCdMult = this.tacticalBonuses.weaponCooldownRateMult;
+    const speedMult = this.tacticalBonuses.projectileSpeedMult;
+    const areaMult = this.tacticalBonuses.areaRadiusMult;
+    const chainMult = this.tacticalBonuses.chainRangeMult;
+    const bonusPierce = this.tacticalBonuses.bonusPierce;
+    const bonusSplit = this.tacticalBonuses.bonusSplitProjectiles;
 
     if (this.companion) {
       const comp = this.companion;
       const [cr, cg, cb] = hexToRgbTuple(comp.colorHex);
       const compCount = Math.min(maxTurrets, comp.count);
-      const orbitR = comp.kindNum === 1 ? 150 : comp.kindNum === 3 ? 118 : 132;
+      const orbitR = comp.kindNum === 1 ? 180 : comp.kindNum === 3 ? 148 : 164;
       this.companionTimer -= simDt * rateMult;
       const shouldFire = this.companionTimer <= 0;
       if (shouldFire) {
@@ -2111,24 +2371,31 @@ export class SignalBreacherEngine {
 
       for (let i = 0; i < compCount; i++) {
         const pos = computeOrbitCoord(i, compCount, orbitR, this.orbitSpinAngle * 0.4);
-        const tIdx = findBestAutonomousTarget(this.nodes, pos.x, pos.y, 440, MAX_NODES);
+        const tIdx = findBestAutonomousTarget(this.nodes, pos.x, pos.y, 920, MAX_NODES);
         const target = tIdx >= 0 ? this.nodes[tIdx] : null;
         const aimAngle = target
           ? Math.atan2(target.y - pos.y, target.x - pos.x)
           : Math.atan2(pos.y - CORE_Y, pos.x - CORE_X);
 
+        const slotIdx = turretWrite;
+        if (shouldFire && target && tIdx >= 0 && slotIdx < MAX_TURRETS) {
+          this.turretRecoil[slotIdx] = 1;
+          this.turretFlash[slotIdx] = 1;
+        }
         turretWrite = writeTurretSoAEntry(
           this.turretSoA,
           turretWrite,
           pos.x,
           pos.y,
           aimAngle,
-          12,
+          17,
           cr,
           cg,
           cb,
           comp.kindNum,
-          Boolean(target && target.paintTimer > 0)
+          Boolean(target && target.paintTimer > 0),
+          slotIdx < MAX_TURRETS ? this.turretRecoil[slotIdx] : 0,
+          slotIdx < MAX_TURRETS ? this.turretFlash[slotIdx] : 0
         );
 
         if (shouldFire && target && tIdx >= 0) {
@@ -2140,11 +2407,19 @@ export class SignalBreacherEngine {
               isPulseOrChain: true,
               isAutonomousHit: true,
             });
-            this.triggerChainArcs(tIdx, 2, 145, comp.damage * 0.68, 'shock', undefined, false);
+            this.triggerChainArcs(
+              tIdx,
+              2,
+              185 * chainMult,
+              comp.damage * 0.68,
+              'shock',
+              undefined,
+              false
+            );
             this.pushAudioEvent({ type: 'arc_zap' });
           } else if (comp.kindNum === 3) {
             // ZERO Thermal Beam Sentry
-            this.spawnBeamFx(pos.x, pos.y, target.x, target.y, 4, 0.22, comp.colorHex);
+            this.spawnBeamFx(pos.x, pos.y, target.x, target.y, 4.5, 0.22, comp.colorHex);
             this.applyDamageToNode(tIdx, comp.damage, {
               payload: 'fire',
               ignoreArmor: true,
@@ -2153,7 +2428,7 @@ export class SignalBreacherEngine {
             this.pushAudioEvent({ type: 'beam_hum' });
           } else {
             // BASTION Turret / KARA Seeker
-            const spd = comp.kindNum === 2 ? 410 : 480;
+            const spd = (comp.kindNum === 2 ? 460 : 540) * speedMult;
             const pPayload = comp.payloads[0] ?? 'kinetic';
             this.spawnProjectile(
               0,
@@ -2161,29 +2436,36 @@ export class SignalBreacherEngine {
               pos.y,
               Math.cos(aimAngle) * spd,
               Math.sin(aimAngle) * spd,
-              10,
+              11,
               comp.damage,
               pPayload,
-              0,
+              bonusPierce,
               0,
               false,
               '',
-              1.6,
+              3.2,
               comp.colorHex,
               false,
-              comp.kindNum === 2 ? 0.55 : 0.15
+              comp.kindNum === 2 ? 0.55 : 0.18
             );
             this.pushAudioEvent({ type: 'turret_shot' });
           }
         }
       }
 
-      // Harvester Seeker gently pulls outer shards toward Core during idle play
+      // Harvester Seeker gently pulls outer shards toward Core and grants BOTH currency & XP
       if (comp.kindNum === 2) {
-        const pullCenter = computeOrbitCoord(0, 1, 185, -this.orbitSpinAngle * 1.4);
-        this.shardPool.step(simDt * 0.25, pullCenter.x, pullCenter.y, 130, this.shardStepResult);
-        if (this.shardStepResult.collectedValue > 0) {
-          this.atRiskShardsThisRun += this.shardStepResult.collectedValue;
+        const pullCenter = computeOrbitCoord(0, 1, 225, -this.orbitSpinAngle * 1.4);
+        this.shardPool.step(simDt * 0.35, pullCenter.x, pullCenter.y, 175, this.shardStepResult);
+        if (
+          this.shardStepResult.collectedValue > 0 ||
+          (this.shardStepResult.collectedXp ?? 0) > 0
+        ) {
+          this.absorbShardsAndXp(
+            this.shardStepResult.collectedValue,
+            this.shardStepResult.collectedXp ?? 0,
+            'Harvester Telemetry'
+          );
         }
       }
     }
@@ -2195,9 +2477,9 @@ export class SignalBreacherEngine {
 
       // Drone orbits update continuously with Core/threat facing AI
       if (atk.delivery === 'drone') {
-        const orbitR = atk.fusionRecipeId === 'evo_tesla_escorts' ? 185 : 215;
+        const orbitR = atk.fusionRecipeId === 'evo_tesla_escorts' ? 215 : 250;
         const speed = atk.fusionRecipeId === 'evo_tesla_escorts' ? 1.35 : 0.95;
-        const scanR = atk.radius * this.currentOperator.droneAndMineRadiusMult;
+        const scanR = atk.radius * this.currentOperator.droneAndMineRadiusMult * areaMult;
         const count = Math.min(8, Math.max(1, atk.droneCount));
         for (let d = 0; d < count && totalDroneSlotOffset + d < MAX_DRONES; d++) {
           this.updateEscortDroneSlot(
@@ -2211,7 +2493,7 @@ export class SignalBreacherEngine {
           );
         }
 
-        atk.cooldownTimer -= simDt;
+        atk.cooldownTimer -= simDt * wpnCdMult;
         if (atk.cooldownTimer <= 0) {
           atk.cooldownTimer += atk.cooldownSec;
           for (let d = 0; d < count && totalDroneSlotOffset + d < MAX_DRONES; d++) {
@@ -2232,7 +2514,7 @@ export class SignalBreacherEngine {
                   this.triggerChainArcs(
                     i,
                     atk.chainJumps,
-                    155 * this.currentOperator.chainRangeMult,
+                    175 * this.currentOperator.chainRangeMult * chainMult,
                     atk.damage * 0.6,
                     atk.payload,
                     atk,
@@ -2259,7 +2541,7 @@ export class SignalBreacherEngine {
         : 0;
       const tBaseWrite = turretWrite;
       if (isTurretSlot && tCount > 0) {
-        const ringR = atk.delivery === 'orbital_saw' ? 168 : 205;
+        const ringR = atk.delivery === 'orbital_saw' ? 210 : 255;
         const kindByte: 0 | 1 | 3 | 4 =
           atk.delivery === 'orbital_saw' ? 4 : atk.delivery === 'beam_sweep' ? 3 : 0;
         const spin =
@@ -2268,30 +2550,33 @@ export class SignalBreacherEngine {
             : -this.orbitSpinAngle * 0.35 + aIdx * 0.8;
         for (let k = 0; k < tCount; k++) {
           const p = computeOrbitCoord(k, tCount, ringR, spin);
-          const lockedIdx = findBestAutonomousTarget(this.nodes, p.x, p.y, 460, MAX_NODES);
+          const lockedIdx = findBestAutonomousTarget(this.nodes, p.x, p.y, 960, MAX_NODES);
           const aim =
             atk.delivery === 'orbital_saw'
               ? this.orbitSpinAngle * 8 + k
               : lockedIdx >= 0
                 ? Math.atan2(this.nodes[lockedIdx].y - p.y, this.nodes[lockedIdx].x - p.x)
                 : spin;
+          const slotIdx = turretWrite;
           turretWrite = writeTurretSoAEntry(
             this.turretSoA,
             turretWrite,
             p.x,
             p.y,
             aim,
-            atk.delivery === 'orbital_saw' ? 16 : 12,
+            atk.delivery === 'orbital_saw' ? 21 : 17,
             tr,
             tg,
             tb,
             kindByte,
-            lockedIdx >= 0 && this.nodes[lockedIdx].paintTimer > 0
+            lockedIdx >= 0 && this.nodes[lockedIdx].paintTimer > 0,
+            slotIdx < MAX_TURRETS ? this.turretRecoil[slotIdx] : 0,
+            slotIdx < MAX_TURRETS ? this.turretFlash[slotIdx] : 0
           );
         }
       }
 
-      atk.cooldownTimer -= simDt * (isTurretSlot ? rateMult : 1);
+      atk.cooldownTimer -= simDt * (isTurretSlot ? rateMult : 1) * wpnCdMult;
       if (atk.cooldownTimer > 0) continue;
       atk.cooldownTimer += atk.cooldownSec;
 
@@ -2300,36 +2585,43 @@ export class SignalBreacherEngine {
       const hasOrbit = atk.modifiers.includes('mod_orbit');
       const homing = atk.modifiers.includes('mod_homing') ? 0.65 : 0;
       const rico = atk.modifiers.includes('mod_ricochet') ? 2 : 0;
-      const pierce = ignoreArmor ? 2 : 0;
+      const pierce = (ignoreArmor ? 2 : 0) + bonusPierce;
 
       if (atk.delivery === 'turret_volley') {
         const mountCount = Math.max(1, tCount);
-        const bolts = Math.max(1, atk.projectileCount);
+        const bolts = Math.max(1, atk.projectileCount + bonusSplit);
+        let firedAny = false;
         for (let m = 0; m < mountCount; m++) {
-          const tx = tBaseWrite + m < turretWrite ? this.turretSoA.x[tBaseWrite + m] : CORE_X;
-          const ty = tBaseWrite + m < turretWrite ? this.turretSoA.y[tBaseWrite + m] : CORE_Y;
-          const lockedIdx = findBestAutonomousTarget(this.nodes, tx, ty, 520, MAX_NODES);
+          const slotIdx = tBaseWrite + m;
+          const tx = slotIdx < turretWrite ? this.turretSoA.x[slotIdx] : CORE_X;
+          const ty = slotIdx < turretWrite ? this.turretSoA.y[slotIdx] : CORE_Y;
+          const lockedIdx = findBestAutonomousTarget(this.nodes, tx, ty, 1040, MAX_NODES);
           if (lockedIdx < 0) continue;
+          firedAny = true;
+          if (slotIdx < MAX_TURRETS) {
+            this.turretRecoil[slotIdx] = 1;
+            this.turretFlash[slotIdx] = 1;
+          }
           const target = this.nodes[lockedIdx];
           const baseAng = Math.atan2(target.y - ty, target.x - tx);
           for (let bIdx = 0; bIdx < bolts; bIdx++) {
             const off = bolts === 1 ? 0 : (bIdx - (bolts - 1) * 0.5) * 0.16;
             const ang = baseAng + off;
-            const spd = atk.projectileSpeed || 460;
+            const spd = (atk.projectileSpeed || 500) * speedMult;
             this.spawnProjectile(
               0,
               tx,
               ty,
               Math.cos(ang) * spd,
               Math.sin(ang) * spd,
-              Math.max(10, atk.radius * 0.55),
+              Math.max(11, atk.radius * 0.55),
               atk.damage,
               atk.payload,
               pierce,
               rico,
               detonateOnKill,
               atk.instanceId,
-              1.9,
+              3.2,
               atk.colorHex,
               ignoreArmor,
               homing,
@@ -2337,16 +2629,29 @@ export class SignalBreacherEngine {
             );
           }
         }
-        this.pushAudioEvent({ type: 'turret_shot' });
+        if (firedAny) this.pushAudioEvent({ type: 'turret_shot' });
       } else if (atk.delivery === 'beam_sweep') {
         const mountCount = Math.max(1, tCount);
+        let firedAny = false;
         for (let m = 0; m < mountCount; m++) {
-          const tx = tBaseWrite + m < turretWrite ? this.turretSoA.x[tBaseWrite + m] : CORE_X;
-          const ty = tBaseWrite + m < turretWrite ? this.turretSoA.y[tBaseWrite + m] : CORE_Y;
-          const targetIdx = findBestAutonomousTarget(this.nodes, tx, ty, atk.radius + 220, MAX_NODES);
+          const slotIdx = tBaseWrite + m;
+          const tx = slotIdx < turretWrite ? this.turretSoA.x[slotIdx] : CORE_X;
+          const ty = slotIdx < turretWrite ? this.turretSoA.y[slotIdx] : CORE_Y;
+          const targetIdx = findBestAutonomousTarget(
+            this.nodes,
+            tx,
+            ty,
+            Math.max(820, atk.radius + 540),
+            MAX_NODES
+          );
           if (targetIdx < 0) continue;
+          firedAny = true;
+          if (slotIdx < MAX_TURRETS) {
+            this.turretRecoil[slotIdx] = 0.7;
+            this.turretFlash[slotIdx] = 1;
+          }
           const target = this.nodes[targetIdx];
-          this.spawnBeamFx(tx, ty, target.x, target.y, 4.5, 0.24, atk.colorHex);
+          this.spawnBeamFx(tx, ty, target.x, target.y, 4.8, 0.24, atk.colorHex);
           this.applyDamageToNode(targetIdx, atk.damage, {
             payload: atk.payload,
             ignoreArmor: true,
@@ -2356,10 +2661,10 @@ export class SignalBreacherEngine {
             allowChainMod: true,
           });
         }
-        this.pushAudioEvent({ type: 'beam_hum' });
+        if (firedAny) this.pushAudioEvent({ type: 'beam_hum' });
       } else if (atk.delivery === 'orbital_saw') {
         const sawCount = Math.max(1, tCount);
-        const sawR = Math.max(28, atk.radius);
+        const sawR = Math.max(32, atk.radius * areaMult);
         for (let s = 0; s < sawCount; s++) {
           const sx = tBaseWrite + s < turretWrite ? this.turretSoA.x[tBaseWrite + s] : CORE_X;
           const sy = tBaseWrite + s < turretWrite ? this.turretSoA.y[tBaseWrite + s] : CORE_Y;
@@ -2379,12 +2684,12 @@ export class SignalBreacherEngine {
           }
         }
       } else if (atk.delivery === 'mortar_strike') {
-        const shellCount = Math.max(1, atk.projectileCount);
-        const targetIdx = findBestAutonomousTarget(this.nodes, this.cursorX, this.cursorY, 440, MAX_NODES);
+        const shellCount = Math.max(1, atk.projectileCount + bonusSplit);
+        const targetIdx = findBestAutonomousTarget(this.nodes, this.cursorX, this.cursorY, 760, MAX_NODES);
         const aimX = targetIdx >= 0 ? this.nodes[targetIdx].x : this.cursorX;
         const aimY = targetIdx >= 0 ? this.nodes[targetIdx].y : this.cursorY;
         const baseAng = Math.atan2(aimY - CORE_Y, aimX - CORE_X);
-        const spd = atk.projectileSpeed || 310;
+        const spd = (atk.projectileSpeed || 360) * speedMult;
         for (let m = 0; m < shellCount; m++) {
           const off = shellCount === 1 ? 0 : (m - (shellCount - 1) * 0.5) * 0.25;
           const ang = baseAng + off;
@@ -2394,14 +2699,14 @@ export class SignalBreacherEngine {
             CORE_Y,
             Math.cos(ang) * spd,
             Math.sin(ang) * spd,
-            atk.radius,
+            atk.radius * areaMult,
             atk.damage,
             atk.payload,
             0,
             0,
             detonateOnKill,
             atk.instanceId,
-            1.4,
+            2.2,
             atk.colorHex,
             ignoreArmor,
             homing,
@@ -2411,7 +2716,10 @@ export class SignalBreacherEngine {
         this.pushAudioEvent({ type: 'mortar_blast' });
       } else if (atk.delivery === 'pulse') {
         const effR =
-          atk.radius * this.currentOperator.scannerRadiusMult * this.research.scannerRadiusMult;
+          atk.radius *
+          this.currentOperator.scannerRadiusMult *
+          this.research.scannerRadiusMult *
+          this.tacticalBonuses.scannerRadiusMult;
         const dmg = atk.damage * this.currentOperator.scannerDamageMult;
         let hitAny = this.interceptEnemyBoltsInCircle(this.cursorX, this.cursorY, effR) > 0;
         for (let i = 0; i < MAX_NODES; i++) {
@@ -2433,7 +2741,7 @@ export class SignalBreacherEngine {
           for (let i = 0; i < MAX_NODES; i++) {
             const node = this.nodes[i];
             if (!node.active || node.dissolving) continue;
-            if (Math.hypot(node.x - CORE_X, node.y - CORE_Y) <= effR * 1.1 + node.radius) {
+            if (Math.hypot(node.x - CORE_X, node.y - CORE_Y) <= effR * 1.15 + node.radius) {
               this.applyDamageToNode(i, dmg * 0.85, {
                 payload: atk.payload,
                 ignoreArmor,
@@ -2448,7 +2756,7 @@ export class SignalBreacherEngine {
           this.pushAudioEvent({ type: 'pulse_tick', pitchStep: this.combo });
         }
       } else if (atk.delivery === 'chain') {
-        const range = atk.radius * this.currentOperator.chainRangeMult;
+        const range = atk.radius * this.currentOperator.chainRangeMult * chainMult;
         let seedIdx = -1;
         let bestDist = range;
         for (let i = 0; i < MAX_NODES; i++) {
@@ -2482,7 +2790,7 @@ export class SignalBreacherEngine {
           );
         }
       } else if (atk.delivery === 'nova') {
-        const effR = atk.radius;
+        const effR = atk.radius * areaMult;
         const [r, g, b] = hexToRgbTuple(atk.colorHex);
         this.spawnShockwave(this.cursorX, this.cursorY, 12, effR, 3.6, 0.26, r, g, b);
         this.interceptEnemyBoltsInCircle(this.cursorX, this.cursorY, effR);
@@ -2497,8 +2805,8 @@ export class SignalBreacherEngine {
           if (dist <= effR + node.radius) {
             if (!node.isBoss) {
               const push = isSingularity ? -18 : 26;
-              node.x = Math.max(30, Math.min(ARENA_WIDTH - 30, node.x + (dx / dist) * push));
-              node.y = Math.max(30, Math.min(ARENA_HEIGHT - 30, node.y + (dy / dist) * push));
+              node.x = Math.max(40, Math.min(WORLD_WIDTH - 40, node.x + (dx / dist) * push));
+              node.y = Math.max(40, Math.min(WORLD_HEIGHT - 40, node.y + (dy / dist) * push));
             }
             this.applyDamageToNode(i, atk.damage, {
               payload: atk.payload,
@@ -2526,8 +2834,9 @@ export class SignalBreacherEngine {
         }
       } else if (atk.delivery === 'projectile') {
         const baseAngle = Math.atan2(this.cursorY - CORE_Y, this.cursorX - CORE_X);
-        const count = Math.max(1, atk.projectileCount);
+        const count = Math.max(1, atk.projectileCount + bonusSplit);
         const spread = count > 1 ? 0.22 : 0;
+        const spd = atk.projectileSpeed * speedMult;
         this.pushAudioEvent({ type: atk.payload === 'freeze' ? 'cryo_shatter' : 'rail_dart_shot' });
         for (let p = 0; p < count; p++) {
           const offset = count === 1 ? 0 : (p - (count - 1) * 0.5) * spread;
@@ -2536,8 +2845,8 @@ export class SignalBreacherEngine {
             0,
             CORE_X,
             CORE_Y,
-            Math.cos(ang) * atk.projectileSpeed,
-            Math.sin(ang) * atk.projectileSpeed,
+            Math.cos(ang) * spd,
+            Math.sin(ang) * spd,
             atk.radius,
             atk.damage,
             atk.payload,
@@ -2545,7 +2854,7 @@ export class SignalBreacherEngine {
             rico,
             detonateOnKill,
             atk.instanceId,
-            2.4,
+            3.2,
             atk.colorHex,
             ignoreArmor,
             homing,
@@ -2554,14 +2863,14 @@ export class SignalBreacherEngine {
         }
       } else if (atk.delivery === 'mine') {
         const mineCount = atk.modifiers.includes('mod_split') ? 2 : 1;
-        const effR = atk.radius * this.currentOperator.droneAndMineRadiusMult;
+        const effR = atk.radius * this.currentOperator.droneAndMineRadiusMult * areaMult;
         for (let m = 0; m < mineCount; m++) {
           const ox = m === 0 ? 0 : (this.nextRng() - 0.5) * 34;
           const oy = m === 0 ? 0 : (this.nextRng() - 0.5) * 34;
           this.spawnProjectile(
             1,
-            Math.max(40, Math.min(ARENA_WIDTH - 40, this.cursorX + ox)),
-            Math.max(40, Math.min(ARENA_HEIGHT - 40, this.cursorY + oy)),
+            Math.max(40, Math.min(WORLD_WIDTH - 40, this.cursorX + ox)),
+            Math.max(40, Math.min(WORLD_HEIGHT - 40, this.cursorY + oy)),
             0,
             0,
             effR,
@@ -2579,7 +2888,7 @@ export class SignalBreacherEngine {
           );
         }
       } else if (atk.delivery === 'aura') {
-        const effR = atk.radius;
+        const effR = atk.radius * areaMult;
         this.interceptEnemyBoltsInCircle(this.cursorX, this.cursorY, effR);
         if (hasOrbit) this.interceptEnemyBoltsInCircle(CORE_X, CORE_Y, effR);
         for (let i = 0; i < MAX_NODES; i++) {
@@ -2597,6 +2906,33 @@ export class SignalBreacherEngine {
           }
         }
       }
+    }
+
+    // Citadel Escort Wing Tactical Skill: dedicated extra autonomous orbital escorts
+    const extraWings = this.tacticalBonuses.extraEscortDrones;
+    if (extraWings > 0) {
+      const scanR = 54 * areaMult;
+      for (let w = 0; w < extraWings && totalDroneSlotOffset + w < MAX_DRONES; w++) {
+        const slot = this.drones[totalDroneSlotOffset + w];
+        this.updateEscortDroneSlot(slot, w, extraWings, 175, 1.15, scanR, simDt);
+        slot.tickAccum += simDt * rateMult;
+        if (slot.tickAccum >= 0.65) {
+          slot.tickAccum = 0;
+          this.interceptEnemyBoltsInCircle(slot.x, slot.y, scanR);
+          for (let i = 0; i < MAX_NODES; i++) {
+            const node = this.nodes[i];
+            if (!node.active || node.dissolving) continue;
+            if (Math.hypot(node.x - slot.x, node.y - slot.y) <= scanR + node.radius) {
+              this.applyDamageToNode(i, 12, {
+                payload: 'kinetic',
+                isAutonomousHit: true,
+              });
+              break;
+            }
+          }
+        }
+      }
+      totalDroneSlotOffset += extraWings;
     }
 
     this.turretSoA.count = Math.min(MAX_TURRETS, turretWrite);
@@ -2634,21 +2970,21 @@ export class SignalBreacherEngine {
         p.y += p.vy * simDt;
         p.rotation = Math.atan2(p.vy, p.vx);
 
-        if (p.x < 10 || p.x > ARENA_WIDTH - 10) {
+        if (p.x < 16 || p.x > WORLD_WIDTH - 16) {
           if (p.ricochetLeft > 0) {
             p.ricochetLeft--;
             p.vx = -p.vx;
-            p.x = Math.max(10, Math.min(ARENA_WIDTH - 10, p.x));
+            p.x = Math.max(16, Math.min(WORLD_WIDTH - 16, p.x));
           } else {
             p.active = false;
             continue;
           }
         }
-        if (p.y < 10 || p.y > ARENA_HEIGHT - 10) {
+        if (p.y < 16 || p.y > WORLD_HEIGHT - 16) {
           if (p.ricochetLeft > 0) {
             p.ricochetLeft--;
             p.vy = -p.vy;
-            p.y = Math.max(10, Math.min(ARENA_HEIGHT - 10, p.y));
+            p.y = Math.max(16, Math.min(WORLD_HEIGHT - 16, p.y));
           } else {
             p.active = false;
             continue;
@@ -2739,7 +3075,7 @@ export class SignalBreacherEngine {
         p.y += p.vy * simDt;
         p.rotation = Math.atan2(p.vy, p.vx);
 
-        if (p.x < 8 || p.x > ARENA_WIDTH - 8 || p.y < 8 || p.y > ARENA_HEIGHT - 8) {
+        if (p.x < 12 || p.x > WORLD_WIDTH - 12 || p.y < 12 || p.y > WORLD_HEIGHT - 12) {
           p.active = false;
           continue;
         }
@@ -2780,16 +3116,35 @@ export class SignalBreacherEngine {
 
   // ---------------- XP, Choices & Fusion ----------------
 
-  private awardXp(rawXp: number, sourceLabel: string): void {
-    const salvageLvl = this.getPassiveLevel('pas_salvage_magnet');
-    const modeXpMult = this.runConfig.mode === 'free_roam' ? this.runConfig.xpGainMult : 1;
-    const xpMult = (1 + 0.25 * salvageLvl) * modeXpMult;
-    this.runXp += Math.max(1, Math.round(rawXp * xpMult));
+  private absorbShardsAndXp(rawValue: number, rawXp: number, sourceLabel: string): void {
+    if (rawValue > 0) {
+      const val =
+        this.tacticalBonuses.shardYieldMult > 1
+          ? Math.max(rawValue, Math.round(rawValue * this.tacticalBonuses.shardYieldMult))
+          : rawValue;
+      this.atRiskShardsThisRun += val;
+    }
+    if (rawXp > 0 && this.phase === RunPhase.ActiveRun) {
+      this.awardXp(rawXp, sourceLabel);
+    }
+  }
 
-    if (this.runXp >= this.xpToNext && this.pendingChoice === null) {
+  private tryOpenPendingLevelUp(sourceLabel: string): void {
+    if (
+      this.phase === RunPhase.ActiveRun &&
+      this.runXp >= this.xpToNext &&
+      this.pendingChoice === null
+    ) {
       this.runXp -= this.xpToNext;
       this.runLevel += 1;
       this.xpToNext = xpForLevel(this.runLevel);
+      this.unspentSkillPoints += 1;
+
+      const cacheRank = this.tacticalBonuses.rerollCacheRank;
+      if (cacheRank >= 2 || (cacheRank === 1 && this.runLevel % 2 === 0)) {
+        this.rerollsRemaining += 1;
+      }
+
       this.pendingChoice = {
         levelReached: this.runLevel,
         offers: this.generateChoiceOffers(),
@@ -2798,6 +3153,14 @@ export class SignalBreacherEngine {
       };
       this.pushAudioEvent({ type: 'level_up' });
     }
+  }
+
+  private awardXp(rawXp: number, sourceLabel: string): void {
+    const salvageLvl = this.getPassiveLevel('pas_salvage_magnet');
+    const modeXpMult = this.runConfig.mode === 'free_roam' ? this.runConfig.xpGainMult : 1;
+    const xpMult = (1 + 0.25 * salvageLvl) * modeXpMult * this.tacticalBonuses.xpGainMult;
+    this.runXp += Math.max(1, Math.round(rawXp * xpMult));
+    this.tryOpenPendingLevelUp(sourceLabel);
   }
 
   private generateChoiceOffers(excludeTitles?: ReadonlySet<string>): RunChoiceOffer[] {
@@ -3089,6 +3452,7 @@ export class SignalBreacherEngine {
 
     this.pendingReplacementOffer = null;
     this.pendingChoice = null;
+    this.tryOpenPendingLevelUp('Shard Surge');
     return { ok: true };
   }
 
@@ -3115,6 +3479,7 @@ export class SignalBreacherEngine {
     this.bankedShardsThisRun += 8;
     this.pendingReplacementOffer = null;
     this.pendingChoice = null;
+    this.tryOpenPendingLevelUp('Shard Surge');
     return true;
   }
 
@@ -3282,6 +3647,7 @@ export class SignalBreacherEngine {
 
   step(rawDt: number): void {
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+    stepCamera(this.camera, this.pointerNormX, this.pointerNormY, dt);
     if (this.coreFlashTimer > 0) this.coreFlashTimer = Math.max(0, this.coreFlashTimer - dt);
 
     for (let i = 0; i < MAX_NODES; i++) {
@@ -3312,11 +3678,13 @@ export class SignalBreacherEngine {
 
     if (this.phase !== RunPhase.ActiveRun) return;
 
+    stepBeams(this.beams, simDt);
     this.overclockCooldownRemaining = Math.max(0, this.overclockCooldownRemaining - simDt);
+    const holdThreshold = 0.28 / this.tacticalBonuses.overclockHoldSpeedMult;
     if (this.overclockHoldActive) {
       if (this.overclockCooldownRemaining <= 0) {
         this.overclockHoldSec += simDt;
-        if (this.overclockHoldSec >= 0.28) {
+        if (this.overclockHoldSec >= holdThreshold) {
           this.triggerOverclockPulse();
           this.overclockHoldSec = 0;
         }
@@ -3327,6 +3695,14 @@ export class SignalBreacherEngine {
       this.overclockHoldSec = Math.max(0, this.overclockHoldSec - simDt * 3.5);
     }
     if (this.coreShieldTimer > 0) this.coreShieldTimer = Math.max(0, this.coreShieldTimer - simDt);
+    if (this.tacticalBonuses.autoShieldIntervalSec > 0) {
+      this.autoShieldTimerSec += simDt;
+      if (this.autoShieldTimerSec >= this.tacticalBonuses.autoShieldIntervalSec) {
+        this.autoShieldTimerSec = 0;
+        this.coreShieldTimer = Math.max(this.coreShieldTimer, 2.2);
+        this.spawnShockwave(CORE_X, CORE_Y, 44, 150, 3, 0.3, 56 / 255, 189 / 255, 248 / 255);
+      }
+    }
     if (this.reactivePlatingCd > 0) this.reactivePlatingCd = Math.max(0, this.reactivePlatingCd - simDt);
     if (this.extractionWindowSec > 0) {
       this.extractionWindowSec = Math.max(0, this.extractionWindowSec - simDt);
@@ -3437,13 +3813,14 @@ export class SignalBreacherEngine {
       }
     }
 
-    // Telemetry Paint sweep on cursor presence
+    // Telemetry Paint sweep on cursor presence (extended by Sticky Telemetry tactical skill)
     const newlyPainted = applyTelemetryPaintSweep(
       this.nodes,
       this.cursorX,
       this.cursorY,
       this.getEffectiveScannerRadius(),
-      MAX_NODES
+      MAX_NODES,
+      PAINT_DURATION_SEC + this.tacticalBonuses.paintDurationBonusSec
     );
     if (newlyPainted > 0) {
       this.pushAudioEvent({ type: 'paint_lock' });
@@ -3458,7 +3835,7 @@ export class SignalBreacherEngine {
     this.stepProjectiles(simDt);
     if (this.phase !== RunPhase.ActiveRun) return;
 
-    // Shard Pool physics & vacuum (+28% magnet focus while holding Overclock)
+    // Shard Pool physics & vacuum (+28% magnet focus while holding Overclock; absorbing Shards grants XP!)
     const vacuumMult = this.overclockHoldActive ? 1.28 : 1.0;
     this.shardPool.step(
       simDt,
@@ -3467,10 +3844,18 @@ export class SignalBreacherEngine {
       this.getEffectiveVacuumRadius() * vacuumMult,
       this.shardStepResult
     );
-    if (this.shardStepResult.collectedValue > 0) {
-      this.atRiskShardsThisRun += this.shardStepResult.collectedValue;
+    if (
+      this.shardStepResult.collectedValue > 0 ||
+      (this.shardStepResult.collectedXp ?? 0) > 0
+    ) {
+      this.absorbShardsAndXp(
+        this.shardStepResult.collectedValue,
+        this.shardStepResult.collectedXp ?? 0,
+        'Shard Telemetry'
+      );
       // Salvager operator shard-heal proc
       if (
+        this.shardStepResult.collectedValue > 0 &&
         this.currentOperator.shardHealChance > 0 &&
         this.coreIntegrity < this.maxCoreIntegrity &&
         this.nextRng() < this.currentOperator.shardHealChance
@@ -3484,7 +3869,10 @@ export class SignalBreacherEngine {
   }
 
   private stepAmbientTitleKinematics(simDt: number): void {
-    const margin = 34;
+    const minX = CORE_X - 720;
+    const maxX = CORE_X + 720;
+    const minY = CORE_Y - 400;
+    const maxY = CORE_Y + 400;
     for (let i = 0; i < MAX_NODES; i++) {
       const node = this.nodes[i];
       if (!node.active || node.dissolving) continue;
@@ -3492,8 +3880,8 @@ export class SignalBreacherEngine {
       node.rotation += node.rotSpeed * simDt;
       node.x += node.vx * simDt;
       node.y += node.vy * simDt;
-      if (node.x < margin || node.x > ARENA_WIDTH - margin) node.vx = -node.vx;
-      if (node.y < margin || node.y > ARENA_HEIGHT - margin) node.vy = -node.vy;
+      if (node.x < minX || node.x > maxX) node.vx = -node.vx;
+      if (node.y < minY || node.y > maxY) node.vy = -node.vy;
     }
   }
 
@@ -3569,7 +3957,8 @@ export class SignalBreacherEngine {
         slowMult,
         vortexActive,
         this.cursorX,
-        this.cursorY
+        this.cursorY,
+        this.patternOutcomeScratch
       );
 
       if (outcome.hitCore) {
@@ -3583,41 +3972,47 @@ export class SignalBreacherEngine {
         continue;
       }
 
-      if (outcome.fireBoltCount > 0) {
+      if (outcome.fireSniperLance) {
+        this.spawnVoidBolts(node.x, node.y, 1, 0, 540, 9, 10, 4.8, '#F43F5E');
+        this.pushAudioEvent({ type: 'beam_hum' });
+      } else if (outcome.fireBoltCount > 0) {
+        const boltSpd = node.isElite ? 225 : node.archetype === 'hex' ? 215 : 235;
+        const boltDmg = node.archetype === 'hex' ? 5 : 4;
         this.spawnVoidBolts(
           node.x,
           node.y,
           outcome.fireBoltCount,
           outcome.fireSpread,
-          node.isElite ? 94 : 88,
-          4
+          boltSpd,
+          boltDmg
         );
       }
 
       if (node.archetype === 'gold') {
-        const siphoned = this.shardPool.siphonNearestShard(node.x, node.y, 28);
-        if (siphoned > 0) {
-          node.baseShards += siphoned;
+        this.shardPool.siphonNearestShard(node.x, node.y, 34, this.shardOverflowScratch);
+        if (this.shardOverflowScratch.value > 0 || this.shardOverflowScratch.xp > 0) {
+          node.baseShards += this.shardOverflowScratch.value;
+          node.xpYield += this.shardOverflowScratch.xp;
           node.hp = Math.min(node.maxHp, node.hp + 4);
           this.spawnFloatingText(node.x, node.y - 12, 'SIPHONED!', '#F59E0B');
         }
-        if (node.ageSec >= 16) {
+        if (node.ageSec >= 18) {
           node.active = false;
           continue;
         }
-      } else if (node.archetype === 'corruptor') {
-        // Orbit Core at ~255px and channel Corruption Tether
+      } else if (node.archetype === 'corruptor' && !node.isSniper) {
+        // Non-sniper Corruptor Spires orbit Core at ~340px and channel Corruption Tether
         if (node.flightPhase === 'direct') {
           const toCoreX = CORE_X - node.x;
           const toCoreY = CORE_Y - node.y;
           const distToCore = Math.hypot(toCoreX, toCoreY) || 1;
-          const radialErr = distToCore - 255;
+          const radialErr = distToCore - 340;
           const nx = toCoreX / distToCore;
           const ny = toCoreY / distToCore;
           node.vx = -ny * baseSpd * 0.9 + nx * radialErr * 0.7;
           node.vy = nx * baseSpd * 0.9 + ny * radialErr * 0.7;
-          node.x = Math.max(32, Math.min(ARENA_WIDTH - 32, node.x + node.vx * simDt));
-          node.y = Math.max(32, Math.min(ARENA_HEIGHT - 32, node.y + node.vy * simDt));
+          node.x = Math.max(40, Math.min(WORLD_WIDTH - 40, node.x + node.vx * simDt));
+          node.y = Math.max(40, Math.min(WORLD_HEIGHT - 40, node.y + node.vy * simDt));
         }
 
         // Tether channel toward Core (3.2s base)
@@ -3670,8 +4065,8 @@ export class SignalBreacherEngine {
     }
 
     // Orbit around Core
-    const orbitR = boss.bossPhase === 3 ? 205 : 250;
-    const orbitSpd = (boss.bossPhase === 3 ? 0.86 : 0.54) * slowMult;
+    const orbitR = boss.bossPhase === 3 ? 290 : 350;
+    const orbitSpd = (boss.bossPhase === 3 ? 0.82 : 0.52) * slowMult;
     const ang = Math.atan2(boss.y - CORE_Y, boss.x - CORE_X) + orbitSpd * simDt;
     boss.x = CORE_X + Math.cos(ang) * orbitR;
     boss.y = CORE_Y + Math.sin(ang) * (orbitR * 0.72);
@@ -3679,8 +4074,8 @@ export class SignalBreacherEngine {
     // Radial Void Plasma Bolt salvo
     boss.boltCooldown -= simDt * slowMult;
     if (boss.boltCooldown <= 0) {
-      boss.boltCooldown = boss.bossPhase === 3 ? 3.2 : 3.8;
-      this.spawnVoidBolts(boss.x, boss.y, boss.bossPhase + 2, 0.22, 102, 5);
+      boss.boltCooldown = boss.bossPhase === 3 ? 3.0 : 3.6;
+      this.spawnVoidBolts(boss.x, boss.y, boss.bossPhase + 2, 0.22, 235, 5);
     }
 
     // Shield vs Exposed cycle in Phase 2/3
@@ -3734,6 +4129,7 @@ export class SignalBreacherEngine {
   getRenderFrame(): EngineRenderFrame {
     let nCount = 0;
     let tetherCount = 0;
+    let sniperCount = 0;
     let bossActive = false;
     let bossX = CORE_X;
     let bossY = CORE_Y;
@@ -3759,7 +4155,7 @@ export class SignalBreacherEngine {
       this.nodeSoA.alpha[nCount] = alpha;
       this.nodeSoA.hpRatio[nCount] = Math.max(0, node.hp / node.maxHp);
       this.nodeSoA.corruptorCharge[nCount] =
-        node.archetype === 'corruptor'
+        node.archetype === 'corruptor' && !node.isSniper
           ? Math.min(1, node.corruptorContactSec / 0.45)
           : 0;
       this.nodeSoA.dissolving[nCount] = node.dissolving ? 1 : 0;
@@ -3771,6 +4167,8 @@ export class SignalBreacherEngine {
       this.nodeSoA.painted[nCount] = node.paintTimer > 0 ? 1 : 0;
       this.nodeSoA.isElite[nCount] = node.isElite ? 1 : 0;
       this.nodeSoA.isBoss[nCount] = node.isBoss ? 1 : 0;
+      this.nodeSoA.isSniper[nCount] = node.isSniper ? 1 : 0;
+      this.nodeSoA.speed[nCount] = Math.hypot(node.vx, node.vy);
 
       if (node.flashTimer > 0) {
         this.nodeSoA.r[nCount] = 1;
@@ -3788,7 +4186,22 @@ export class SignalBreacherEngine {
       }
       nCount++;
 
-      if (!node.dissolving && node.archetype === 'corruptor' && node.tetherChargeSec > 0.05) {
+      if (!node.dissolving && node.isSniper && node.aimChargeSec > 0.01) {
+        this.sniperBeamSoA.x1[sniperCount] = node.x;
+        this.sniperBeamSoA.y1[sniperCount] = node.y;
+        this.sniperBeamSoA.x2[sniperCount] = CORE_X;
+        this.sniperBeamSoA.y2[sniperCount] = CORE_Y;
+        this.sniperBeamSoA.chargeRatio[sniperCount] = Math.min(
+          1,
+          node.aimChargeSec / SNIPER_CHARGE_DUR_SEC
+        );
+        sniperCount++;
+      } else if (
+        !node.dissolving &&
+        node.archetype === 'corruptor' &&
+        !node.isSniper &&
+        node.tetherChargeSec > 0.05
+      ) {
         this.tetherSoA.x[tetherCount] = node.x;
         this.tetherSoA.y[tetherCount] = node.y;
         this.tetherSoA.chargeRatio[tetherCount] = Math.min(1, node.tetherChargeSec / 3.2);
@@ -3826,6 +4239,8 @@ export class SignalBreacherEngine {
       this.nodeSoA.painted[nCount] = 0;
       this.nodeSoA.isElite[nCount] = 0;
       this.nodeSoA.isBoss[nCount] = 0;
+      this.nodeSoA.isSniper[nCount] = 0;
+      this.nodeSoA.speed[nCount] = 0;
       if (this.coreFlashTimer > 0) {
         this.nodeSoA.r[nCount] = 1;
         this.nodeSoA.g[nCount] = 80 / 255;
@@ -3840,6 +4255,7 @@ export class SignalBreacherEngine {
 
     this.nodeSoA.count = nCount;
     this.tetherSoA.count = tetherCount;
+    this.sniperBeamSoA.count = sniperCount;
     fillTelegraphAndTrailSoA(
       this.nodes,
       this.diveTelegraphSoA,
@@ -3857,7 +4273,7 @@ export class SignalBreacherEngine {
       this.projectileSoA.x[pCount] = p.x;
       this.projectileSoA.y[pCount] = p.y;
       this.projectileSoA.rotation[pCount] = p.rotation;
-      this.projectileSoA.radius[pCount] = p.ptype === 1 ? 11 : p.radius;
+      this.projectileSoA.radius[pCount] = p.ptype === 1 ? 12 : p.radius;
       this.projectileSoA.r[pCount] = p.r;
       this.projectileSoA.g[pCount] = p.g;
       this.projectileSoA.b[pCount] = p.b;
@@ -3866,22 +4282,32 @@ export class SignalBreacherEngine {
     }
     this.projectileSoA.count = pCount;
     this.effects.fillRenderViews();
-    stepAndFillBeams(this.beams, this.beamSoA, 0.016);
+    fillBeamsSoA(this.beams, this.beamSoA);
 
-    // Drones SoA positions & facing angles
+    // Drones SoA positions & facing angles (including Citadel Escort Wing skill drones)
     if (this.phase === RunPhase.ActiveRun) {
       let dWrite = 0;
+      const areaMult = this.tacticalBonuses.areaRadiusMult;
       for (const atk of this.activeAttacks) {
         if (atk.delivery !== 'drone') continue;
-        const count = Math.min(6, Math.max(1, atk.droneCount));
+        const count = Math.min(8, Math.max(1, atk.droneCount));
         for (let d = 0; d < count && dWrite < MAX_DRONES; d++) {
           const slot = this.drones[dWrite];
           this.droneSoA.x[dWrite] = slot.x;
           this.droneSoA.y[dWrite] = slot.y;
-          this.droneSoA.radius[dWrite] = atk.radius * this.currentOperator.droneAndMineRadiusMult;
+          this.droneSoA.radius[dWrite] =
+            atk.radius * this.currentOperator.droneAndMineRadiusMult * areaMult;
           this.droneSoA.angle[dWrite] = slot.facing;
           dWrite++;
         }
+      }
+      for (let w = 0; w < this.tacticalBonuses.extraEscortDrones && dWrite < MAX_DRONES; w++) {
+        const slot = this.drones[dWrite];
+        this.droneSoA.x[dWrite] = slot.x;
+        this.droneSoA.y[dWrite] = slot.y;
+        this.droneSoA.radius[dWrite] = 54 * areaMult;
+        this.droneSoA.angle[dWrite] = slot.facing;
+        dWrite++;
       }
       this.droneSoA.count = dWrite;
     } else {
@@ -3892,15 +4318,19 @@ export class SignalBreacherEngine {
     this.renderFrame.phase = this.phase;
     this.renderFrame.shakeX = shake.x;
     this.renderFrame.shakeY = shake.y;
+    this.renderFrame.cameraX = this.camera.x;
+    this.renderFrame.cameraY = this.camera.y;
+    this.renderFrame.cameraZoom = this.camera.zoom;
     this.renderFrame.cursorX = this.cursorX;
     this.renderFrame.cursorY = this.cursorY;
     this.renderFrame.scannerRadius = this.getEffectiveScannerRadius();
     this.renderFrame.vacuumRadius = this.getEffectiveVacuumRadius();
 
     const ocCd = this.getEffectiveOverclockCooldown();
+    const holdThreshold = 0.28 / this.tacticalBonuses.overclockHoldSpeedMult;
     this.renderFrame.overclockReadyRatio =
       ocCd > 0 ? Math.max(0, 1 - this.overclockCooldownRemaining / ocCd) : 1;
-    this.renderFrame.overclockHoldChargeRatio = Math.min(1, this.overclockHoldSec / 0.28);
+    this.renderFrame.overclockHoldChargeRatio = Math.min(1, this.overclockHoldSec / holdThreshold);
     this.renderFrame.overclockHoldActive = this.overclockHoldActive;
 
     this.renderFrame.coreIntegrity = this.coreIntegrity;
@@ -3984,7 +4414,10 @@ export class SignalBreacherEngine {
       overclockCooldownSec: ocCd,
       overclockReadyRatio:
         ocCd > 0 ? Math.max(0, 1 - this.overclockCooldownRemaining / ocCd) : 1,
-      overclockHoldChargeRatio: Math.min(1, this.overclockHoldSec / 0.28),
+      overclockHoldChargeRatio: Math.min(
+        1,
+        this.overclockHoldSec / (0.28 / this.tacticalBonuses.overclockHoldSpeedMult)
+      ),
       overclockHoldActive: this.overclockHoldActive,
       activeAttacks: this.activeAttacks.map((a) => ({
         ...a,
@@ -4048,6 +4481,9 @@ export class SignalBreacherEngine {
         operators: Array.from(this.codexOperators).sort(),
         enemies: Array.from(this.codexEnemies).sort(),
       },
+      unspentSkillPoints: this.unspentSkillPoints,
+      tacticalSkillRanks: { ...this.tacticalSkillRanks },
+      cameraZoom: this.camera.zoom,
     };
   }
 

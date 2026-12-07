@@ -1,4 +1,8 @@
-import { ARENA_HEIGHT, ARENA_WIDTH, type SignalShardSoAView } from '../renderer/rendererTypes';
+import {
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+  type SignalShardSoAView,
+} from '../renderer/rendererTypes';
 
 export interface ShardSlot {
   active: boolean;
@@ -7,6 +11,7 @@ export interface ShardSlot {
   vx: number;
   vy: number;
   value: number;
+  xpValue: number;
   rotation: number;
   magnetized: boolean;
   ageSec: number;
@@ -14,9 +19,15 @@ export interface ShardSlot {
 
 export interface ShardStepResult {
   collectedValue: number;
+  collectedXp?: number;
   pickupsCount: number;
   audioTriggered: boolean;
   audioSemitone: number;
+}
+
+export interface ShardOverflowOut {
+  value: number;
+  xp: number;
 }
 
 export class ShardPoolAndAudioThrottle {
@@ -38,6 +49,7 @@ export class ShardPoolAndAudioThrottle {
         vx: 0,
         vy: 0,
         value: 0,
+        xpValue: 0,
         rotation: 0,
         magnetized: false,
         ageSec: 0,
@@ -48,6 +60,8 @@ export class ShardPoolAndAudioThrottle {
   reset(resetAudio = true): void {
     for (let i = 0; i < ShardPoolAndAudioThrottle.MaxCapacity; i++) {
       this.slots[i].active = false;
+      this.slots[i].value = 0;
+      this.slots[i].xpValue = 0;
     }
     this.writeCursor = 0;
     if (resetAudio) {
@@ -69,17 +83,33 @@ export class ShardPoolAndAudioThrottle {
   }
 
   /**
-   * Spawns a burst of up to 12 physical shard slots summing to `totalValue`.
-   * Returns any overflow value immediately auto-collected if all 240 slots were active.
+   * Spawns a burst of up to 12 physical shard slots carrying both `totalValue` (currency)
+   * and `totalXp` (experience absorbed when vacuumed).
+   * Returns any overflow shard value immediately (and writes `{ value, xp }` into `overflowOut` when provided).
    */
-  spawnBurst(x: number, y: number, totalValue: number, rng: () => number): number {
-    const rounded = Math.max(0, Math.round(totalValue));
-    if (rounded === 0) return 0;
+  spawnBurst(
+    x: number,
+    y: number,
+    totalValue: number,
+    rng: () => number,
+    totalXp = 0,
+    overflowOut?: ShardOverflowOut
+  ): number {
+    const roundedValue = Math.max(0, Math.round(totalValue));
+    const roundedXp = Math.max(0, Math.round(totalXp));
+    if (overflowOut) {
+      overflowOut.value = 0;
+      overflowOut.xp = 0;
+    }
+    if (roundedValue === 0 && roundedXp === 0) return 0;
 
-    const pieces = Math.min(12, rounded);
-    const basePiece = Math.floor(rounded / pieces);
-    const remainder = rounded % pieces;
+    const pieces = Math.max(1, Math.min(12, Math.max(roundedValue, Math.min(6, roundedXp))));
+    const baseVal = Math.floor(roundedValue / pieces);
+    const valRem = roundedValue % pieces;
+    const baseXp = Math.floor(roundedXp / pieces);
+    const xpRem = roundedXp % pieces;
     let overflowValue = 0;
+    let overflowXp = 0;
 
     for (let i = 0; i < pieces; i++) {
       const slot = this.slots[this.writeCursor];
@@ -87,21 +117,27 @@ export class ShardPoolAndAudioThrottle {
 
       if (slot.active) {
         overflowValue += slot.value;
+        overflowXp += slot.xpValue;
       }
 
       const angle = rng() * Math.PI * 2;
-      const speed = 65 + rng() * 115;
+      const speed = 75 + rng() * 125;
       slot.active = true;
-      slot.x = Math.min(ARENA_WIDTH - 16, Math.max(16, x));
-      slot.y = Math.min(ARENA_HEIGHT - 16, Math.max(16, y));
+      slot.x = Math.min(WORLD_WIDTH - 24, Math.max(24, x));
+      slot.y = Math.min(WORLD_HEIGHT - 24, Math.max(24, y));
       slot.vx = Math.cos(angle) * speed;
       slot.vy = Math.sin(angle) * speed;
-      slot.value = basePiece + (i < remainder ? 1 : 0);
+      slot.value = baseVal + (i < valRem ? 1 : 0);
+      slot.xpValue = baseXp + (i < xpRem ? 1 : 0);
       slot.rotation = rng() * Math.PI * 2;
       slot.magnetized = false;
       slot.ageSec = 0;
     }
 
+    if (overflowOut) {
+      overflowOut.value = overflowValue;
+      overflowOut.xp = overflowXp;
+    }
     return overflowValue;
   }
 
@@ -113,13 +149,14 @@ export class ShardPoolAndAudioThrottle {
     outResult: ShardStepResult
   ): void {
     outResult.collectedValue = 0;
+    outResult.collectedXp = 0;
     outResult.pickupsCount = 0;
     outResult.audioTriggered = false;
     outResult.audioSemitone = this.comboSemitone;
 
     this.audioCooldownRemaining = Math.max(0, this.audioCooldownRemaining - dt);
     const damp = Math.pow(0.06, dt);
-    const snapDistSq = 20 * 20;
+    const snapDistSq = 24 * 24;
     const vacRadiusSq = vacuumRadius * vacuumRadius;
 
     for (let i = 0; i < ShardPoolAndAudioThrottle.MaxCapacity; i++) {
@@ -137,6 +174,7 @@ export class ShardPoolAndAudioThrottle {
 
       if (distSq <= snapDistSq) {
         outResult.collectedValue += slot.value;
+        outResult.collectedXp += slot.xpValue;
         outResult.pickupsCount++;
         slot.active = false;
 
@@ -151,7 +189,7 @@ export class ShardPoolAndAudioThrottle {
 
       if (distSq <= vacRadiusSq && distSq > 1e-4) {
         const dist = Math.sqrt(distSq);
-        const accel = 780 + (1 - dist / vacuumRadius) * 1450;
+        const accel = 880 + (1 - dist / vacuumRadius) * 1620;
         slot.vx += (dx / dist) * accel * dt;
         slot.vy += (dy / dist) * accel * dt;
         slot.magnetized = true;
@@ -160,19 +198,19 @@ export class ShardPoolAndAudioThrottle {
       slot.x += slot.vx * dt;
       slot.y += slot.vy * dt;
 
-      if (slot.x < 16) {
-        slot.x = 16;
+      if (slot.x < 24) {
+        slot.x = 24;
         slot.vx = Math.abs(slot.vx) * 0.5;
-      } else if (slot.x > ARENA_WIDTH - 16) {
-        slot.x = ARENA_WIDTH - 16;
+      } else if (slot.x > WORLD_WIDTH - 24) {
+        slot.x = WORLD_WIDTH - 24;
         slot.vx = -Math.abs(slot.vx) * 0.5;
       }
 
-      if (slot.y < 16) {
-        slot.y = 16;
+      if (slot.y < 24) {
+        slot.y = 24;
         slot.vy = Math.abs(slot.vy) * 0.5;
-      } else if (slot.y > ARENA_HEIGHT - 16) {
-        slot.y = ARENA_HEIGHT - 16;
+      } else if (slot.y > WORLD_HEIGHT - 24) {
+        slot.y = WORLD_HEIGHT - 24;
         slot.vy = -Math.abs(slot.vy) * 0.5;
       }
     }
@@ -190,9 +228,19 @@ export class ShardPoolAndAudioThrottle {
   }
 
   /**
-   * Used by Gold Shard Harvesters to siphon nearby uncollected shards in the arena.
+   * Used by Gold Shard Harvesters to siphon nearby uncollected shards in the arena,
+   * preserving both currency value and XP yield on the harvester until destroyed.
    */
-  siphonNearestShard(x: number, y: number, radius: number): number {
+  siphonNearestShard(
+    x: number,
+    y: number,
+    radius: number,
+    outSiphon?: ShardOverflowOut
+  ): number {
+    if (outSiphon) {
+      outSiphon.value = 0;
+      outSiphon.xp = 0;
+    }
     const rSq = radius * radius;
     for (let i = 0; i < ShardPoolAndAudioThrottle.MaxCapacity; i++) {
       const slot = this.slots[i];
@@ -201,7 +249,12 @@ export class ShardPoolAndAudioThrottle {
       const dy = slot.y - y;
       if (dx * dx + dy * dy <= rSq) {
         const val = slot.value;
+        const xp = slot.xpValue;
         slot.active = false;
+        if (outSiphon) {
+          outSiphon.value = val;
+          outSiphon.xp = xp;
+        }
         return val;
       }
     }
@@ -217,10 +270,10 @@ export class ShardPoolAndAudioThrottle {
       view.x[writeIdx] = slot.x;
       view.y[writeIdx] = slot.y;
       view.rotation[writeIdx] = slot.rotation;
-      view.radius[writeIdx] = slot.magnetized ? 6.5 : 5.5;
+      view.radius[writeIdx] = slot.magnetized ? 8.2 : 6.8;
 
       if (slot.magnetized) {
-        // #FEF08A magnetizing shard highlight
+        // #FEF08A magnetizing XP/Shard crystal highlight
         view.r[writeIdx] = 254 / 255;
         view.g[writeIdx] = 240 / 255;
         view.b[writeIdx] = 138 / 255;
