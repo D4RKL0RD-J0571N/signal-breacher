@@ -54,14 +54,6 @@ Save optional rim overlays (corner pips / perimeter attachments aligned to a `51
 
 ---
 
-## 4. Google Flow Audio / SFX Prompt Pack (`public/assets/audio/sfx/*.mp3` — ⏳ Reminder Pending)
+## 4. Audio / SFX Prompt Pack (`public/assets/audio/sfx/*.mp3` — ⏳ Reminder Pending)
 
-Save decoded `.mp3` clips (`44.1 kHz` / `48 kHz`, tight leading trim `< 5 ms`, peak normalized to `-1.5 dBFS`, short tails so `AudioAssetBank` stays punchy during bullet-hell waves):
-
-| File | Duration | Google Flow Audio Prompt |
-| :--- | :--- | :--- |
-| `turret_shot.mp3` | `0.14s` | `Crisp futuristic orbital auto-turret twin pulse shot, tight percussive synthetic punch with subtle metallic click transient, clean tail, no reverb mud, sci-fi arcade bullet-hell SFX.` |
-| `beam_hum.mp3` | `0.28s` | `Focused high-tech laser sweeping zap burst, bright harmonic cyan plasma slice with fast attack and quick tight fadeout, cyber-arcade game SFX.` |
-| `mortar_blast.mp3` | `0.42s` | `Compact heavy orbital mortar impact thump, punchy sub-bass detonation followed by crisp filtered cyber-shrapnel crackle, clean tight decay, arcade game SFX.` |
-| `paint_lock.mp3` | `0.18s` | `Sharp tactical radar telemetry target-lock double chirp, rising crystalline cyan UI sonar ping in two quick 60ms notes, crisp clean sci-fi HUD sound.` |
-| `chaos_overclock.mp3` | `0.55s` | `Massive reactor capacitor Overclock shockwave discharge, ascending sub-bass turbine sweep into shimmering electric-amber emp boom, clean sci-fi arcade stinger.` |
+> **Full 24-Clip ElevenLabs SFX & Stinger Pack (`18` `sfx/*.mp3` + `6` `stingers/*.mp3`):** See [`ELEVENLABS_SFX_PROMPTS.md`](./ELEVENLABS_SFX_PROMPTS.md) for all copy-paste ElevenLabs prompts (5 new v2.0 turret/paint/chaos clips, 7 remade weapon clips, 6 core/hazard/UI clips, and 6 stingers).

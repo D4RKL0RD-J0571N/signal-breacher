@@ -88,10 +88,11 @@ export function computeEntryBezierPoints(
   const tangX = -Math.sin(targetAngle) * sweepSide;
   const tangY = Math.cos(targetAngle) * sweepSide;
 
-  const p1x = p0x * 0.45 + coreX * 0.55 + tangX * 195;
-  const p1y = p0y * 0.45 + coreY * 0.55 + tangY * 145;
-  const p2x = p3x + tangX * 130;
-  const p2y = p3y + tangY * 95;
+  const tangentScale = Math.max(1, arenaW / 1280) * 0.68;
+  const p1x = p0x * 0.45 + coreX * 0.55 + tangX * 220 * tangentScale;
+  const p1y = p0y * 0.45 + coreY * 0.55 + tangY * 165 * tangentScale;
+  const p2x = p3x + tangX * 150 * tangentScale;
+  const p2y = p3y + tangY * 115 * tangentScale;
 
   return { p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y };
 }
@@ -123,75 +124,85 @@ export function computeDiveSpiralVelocity(
  */
 export function pickSquadTemplateForStage(stage: number, roll: number): SquadTemplate {
   if (stage <= 1) {
-    if (roll < 0.65) {
+    if (roll < 0.68) {
       return {
         patternId: 'galaga_arc_dive',
-        members: ['square', 'square', 'square', 'square'],
+        members: ['square', 'square', 'square', 'square', 'square'],
         staggerSec: 0.22,
-        entryDurSec: 2.3,
+        entryDurSec: 2.9,
         holdDurSec: 2.6,
-        formRadius: 295,
+        formRadius: 460,
       };
     }
     return {
       patternId: 'slingshot_raid',
       members: ['gold'],
       staggerSec: 0.25,
-      entryDurSec: 1.5,
+      entryDurSec: 2.2,
       holdDurSec: 0,
-      formRadius: 255,
+      formRadius: 420,
     };
   }
 
   if (stage === 2) {
-    if (roll < 0.45) {
+    if (roll < 0.36) {
       return {
         patternId: 'galaga_arc_dive',
         members: ['square', 'square', 'square', 'square', 'square'],
         staggerSec: 0.2,
-        entryDurSec: 2.2,
+        entryDurSec: 2.8,
         holdDurSec: 2.4,
-        formRadius: 285,
+        formRadius: 450,
       };
     }
-    if (roll < 0.84) {
+    if (roll < 0.68) {
       return {
         patternId: 'phalanx_wedge',
-        members: ['hex', 'square', 'square'],
-        staggerSec: 0.26,
-        entryDurSec: 2.0,
-        holdDurSec: 1.8,
-        formRadius: 270,
+        members: ['hex', 'square', 'square', 'square'],
+        staggerSec: 0.25,
+        entryDurSec: 2.6,
+        holdDurSec: 1.9,
+        formRadius: 440,
+      };
+    }
+    if (roll < 0.88) {
+      return {
+        patternId: 'orbital_pylon',
+        members: ['corruptor'],
+        staggerSec: 0.28,
+        entryDurSec: 2.6,
+        holdDurSec: 0,
+        formRadius: 640,
       };
     }
     return {
       patternId: 'slingshot_raid',
       members: ['gold', 'gold'],
       staggerSec: 0.3,
-      entryDurSec: 1.4,
+      entryDurSec: 2.1,
       holdDurSec: 0,
-      formRadius: 250,
+      formRadius: 400,
     };
   }
 
-  if (roll < 0.38) {
+  if (roll < 0.34) {
     return {
       patternId: 'galaga_arc_dive',
       members: ['square', 'square', 'square', 'square', 'square', 'square'],
       staggerSec: 0.19,
-      entryDurSec: 2.1,
+      entryDurSec: 2.6,
       holdDurSec: 2.2,
-      formRadius: 280,
+      formRadius: 440,
     };
   }
-  if (roll < 0.64) {
+  if (roll < 0.62) {
     return {
       patternId: 'phalanx_wedge',
       members: ['hex', 'hex', 'square', 'square'],
       staggerSec: 0.24,
-      entryDurSec: 2.0,
-      holdDurSec: 1.6,
-      formRadius: 265,
+      entryDurSec: 2.5,
+      holdDurSec: 1.7,
+      formRadius: 430,
     };
   }
   if (roll < 0.88) {
@@ -199,17 +210,17 @@ export function pickSquadTemplateForStage(stage: number, roll: number): SquadTem
       patternId: 'orbital_pylon',
       members: stage >= 4 ? ['corruptor', 'corruptor'] : ['corruptor'],
       staggerSec: 0.28,
-      entryDurSec: 2.0,
+      entryDurSec: 2.5,
       holdDurSec: 0,
-      formRadius: 255,
+      formRadius: 620,
     };
   }
   return {
     patternId: 'slingshot_raid',
     members: ['gold'],
     staggerSec: 0.25,
-    entryDurSec: 1.4,
+    entryDurSec: 2.1,
     holdDurSec: 0,
-    formRadius: 255,
+    formRadius: 410,
   };
 }

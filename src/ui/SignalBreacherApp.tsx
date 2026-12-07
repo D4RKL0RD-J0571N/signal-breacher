@@ -28,6 +28,10 @@ import { ATTACK_DEFINITIONS, FUSION_RECIPES } from '../domain/rogueliteContent';
 import { InGameEditorOverlay } from '../editor/InGameEditorOverlay';
 import { loadDecorations, persistDecorations } from '../editor/modPackCodec';
 import {
+  CAMERA_DEFAULT_ZOOM,
+  screenToWorld,
+} from '../engine/cameraController';
+import {
   SignalBreacherEngine,
   type HudSnapshot,
   type MoodTelemetry,
@@ -58,7 +62,12 @@ import {
   type SaveProfile,
 } from '../persistence/settingsStore';
 import { CanvasOverlayRenderer } from '../renderer/canvasOverlayRenderer';
-import { ARENA_HEIGHT, ARENA_WIDTH } from '../renderer/rendererTypes';
+import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+} from '../renderer/rendererTypes';
 import { WebGL2InstancedSignalRenderer } from '../renderer/webgl2SignalRenderer';
 import { FreeRoamCustomizerModal } from './FreeRoamCustomizerModal';
 import { GameMenusOverlay } from './GameMenusOverlay';
@@ -66,7 +75,9 @@ import { applyThemeToDocument, getThemeDefinition } from '../themes/themeRegistr
 import { RadialUpgradeTreePanel } from './RadialUpgradeTreePanel';
 import { FusionLabModal, LevelChoiceModal } from './RunChoiceAndFusionOverlays';
 import { StoryBeatOverlay } from './StoryBeatOverlay';
+import { TacticalSkillTreeModal } from './TacticalSkillTreeModal';
 import { TouchHudControls } from './TouchHudControls';
+import { TutorialOverlay } from './TutorialOverlay';
 import {
   PauseOverlay,
   RunSummaryOverlay,
@@ -113,6 +124,8 @@ export const SignalBreacherApp: React.FC = () => {
   const [customizerOpen, setCustomizerOpen] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [fusionLabOpen, setFusionLabOpen] = useState(false);
+  const [skillTreeOpen, setSkillTreeOpen] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
   const [activeMenu, setActiveMenu] = useState<ShellMenuKind | null>(null);
   const [studioOpen, setStudioOpen] = useState(false);
   const [manualOstTrackId, setManualOstTrackId] = useState<OstTrackId | null>(null);
@@ -179,8 +192,14 @@ export const SignalBreacherApp: React.FC = () => {
   isPausedRef.current = isPaused;
   const fusionOpenRef = useRef(fusionLabOpen);
   fusionOpenRef.current = fusionLabOpen;
+  const skillTreeOpenRef = useRef(skillTreeOpen);
+  skillTreeOpenRef.current = skillTreeOpen;
+  const tutorialOpenRef = useRef(tutorialOpen);
+  tutorialOpenRef.current = tutorialOpen;
   const activeMenuRef = useRef(activeMenu);
   activeMenuRef.current = activeMenu;
+  const lastScreenPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const worldPtScratchRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const studioOpenRef = useRef(studioOpen);
   studioOpenRef.current = studioOpen;
   const placingDecorationKindRef = useRef(placingDecorationKind);
@@ -343,6 +362,15 @@ export const SignalBreacherApp: React.FC = () => {
     try {
       handlePromise = CapacitorApp.addListener('backButton', () => {
         if (disposed) return;
+        if (tutorialOpenRef.current) {
+          setTutorialOpen(false);
+          setSettings((s) => ({ ...s, tutorialCompleted: true }));
+          return;
+        }
+        if (skillTreeOpenRef.current) {
+          setSkillTreeOpen(false);
+          return;
+        }
         if (customizerOpenRef.current) {
           setCustomizerOpen(false);
           return;
@@ -452,11 +480,14 @@ export const SignalBreacherApp: React.FC = () => {
     music.setOnOstTrackEnded((nextId) => setManualOstTrackId(nextId));
     musicRef.current = music;
 
-    // Support ?autostart=1 for automated testing (suppresses story beat unless ?story=1)
+    // Support ?autostart=1 for automated testing (suppresses story beat & tutorial unless explicitly requested)
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1' && engine.getPhase() === RunPhase.Title) {
       engine.startRun(undefined, undefined, { suppressStoryBeat: params.get('story') !== '1' });
       setHud(engine.getHudSnapshot());
+      if (params.get('tutorial') === '1') {
+        setTutorialOpen(true);
+      }
     }
 
     const audioEventsBuf: SignalAudioEvent[] = [];
@@ -483,10 +514,19 @@ export const SignalBreacherApp: React.FC = () => {
         isPausedRef.current ||
         activeMenuRef.current !== null ||
         fusionOpenRef.current ||
+        skillTreeOpenRef.current ||
+        tutorialOpenRef.current ||
         studioOpenRef.current ||
         customizerOpenRef.current ||
         placingDecorationKindRef.current !== null;
       const phaseBefore = engine.getPhase();
+
+      // Re-project stationary screen pointer continuously so camera pan/zoom never desyncs cursor
+      const lastPt = lastScreenPointerRef.current;
+      if (lastPt) {
+        const wPt = screenToWorld(engine.getCameraState(), lastPt.x, lastPt.y, worldPtScratchRef.current);
+        engine.setCursor(wPt.x, wPt.y);
+      }
 
       if (!pausedOrModal || phaseBefore === RunPhase.Title) {
         engine.step(dt);
@@ -598,6 +638,7 @@ export const SignalBreacherApp: React.FC = () => {
     setManualOstPaused(false);
     setIsPaused(false);
     setFusionLabOpen(false);
+    setSkillTreeOpen(false);
     setActiveMenu(null);
     setStudioOpen(false);
     setCustomizerOpen(false);
@@ -607,8 +648,28 @@ export const SignalBreacherApp: React.FC = () => {
     engineRef.current.setRunCustomizationConfig(runConfigRef.current);
     engineRef.current.startRun();
     setHud(engineRef.current.getHudSnapshot());
+    const urlParams = new URLSearchParams(window.location.search);
+    const shouldAutoTutorial =
+      !settingsRef.current.tutorialCompleted &&
+      (urlParams.get('autostart') !== '1' || urlParams.get('tutorial') === '1');
+    if (shouldAutoTutorial) {
+      setTutorialOpen(true);
+    }
     syncAchievementsAndSave();
   }, [syncAchievementsAndSave]);
+
+  const completeTutorial = useCallback(() => {
+    setTutorialOpen(false);
+    setSettings((s) => (s.tutorialCompleted ? s : { ...s, tutorialCompleted: true }));
+  }, []);
+
+  const handleUpgradeTacticalSkill = useCallback((skillId: string) => {
+    const res = engineRef.current.purchaseTacticalSkill(skillId);
+    if (res.ok) {
+      audioRef.current?.playUpgradePurchase();
+      setHud(engineRef.current.getHudSnapshot());
+    }
+  }, []);
 
   const openUpgradeTree = useCallback(() => {
     audioRef.current?.unlock();
@@ -618,6 +679,8 @@ export const SignalBreacherApp: React.FC = () => {
     setManualOstPaused(false);
     setIsPaused(false);
     setFusionLabOpen(false);
+    setSkillTreeOpen(false);
+    setTutorialOpen(false);
     setActiveMenu(null);
     setStudioOpen(false);
     setPlacingDecorationKind(null);
@@ -629,6 +692,8 @@ export const SignalBreacherApp: React.FC = () => {
     musicMoodPreviewRef.current = null;
     setIsPaused(false);
     setFusionLabOpen(false);
+    setSkillTreeOpen(false);
+    setTutorialOpen(false);
     setActiveMenu(null);
     setStudioOpen(false);
     setPlacingDecorationKind(null);
@@ -664,6 +729,21 @@ export const SignalBreacherApp: React.FC = () => {
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (tutorialOpenRef.current) {
+        if (e.code === 'Escape') {
+          completeTutorial();
+        }
+        return;
+      }
+
+      if (skillTreeOpenRef.current) {
+        if (e.code === 'Escape' || e.code === 'KeyK') {
+          e.preventDefault();
+          setSkillTreeOpen(false);
+        }
+        return;
+      }
+
       if (placingDecorationKindRef.current !== null) {
         if (e.code === 'Escape') {
           setPlacingDecorationKind(null);
@@ -743,6 +823,11 @@ export const SignalBreacherApp: React.FC = () => {
           }
         }
 
+        if (e.code === 'KeyK' && !isPausedRef.current && !pending) {
+          e.preventDefault();
+          setSkillTreeOpen(true);
+          return;
+        }
         if (e.code === keys.pause || e.code === 'Escape') {
           e.preventDefault();
           setIsPaused((p) => !p);
@@ -780,18 +865,69 @@ export const SignalBreacherApp: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [startNewRun, handleSelectChoiceOffer]);
+  }, [startNewRun, handleSelectChoiceOffer, completeTutorial]);
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!touchCtrlRef.current.shouldTrackMove(e.pointerId, e.pointerType)) return;
+  // Non-passive mouse-wheel camera zoom on the Deep Void stage (0.45x - 2.0x)
+  useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
-    const pt = TouchControlController.clientToArena(
-      e.clientX,
-      e.clientY,
+    const onWheel = (e: WheelEvent) => {
+      const phase = engineRef.current.getPhase();
+      if (phase !== RunPhase.ActiveRun && phase !== RunPhase.Title) return;
+      if (
+        activeMenuRef.current !== null ||
+        fusionOpenRef.current ||
+        skillTreeOpenRef.current ||
+        tutorialOpenRef.current ||
+        studioOpenRef.current ||
+        customizerOpenRef.current ||
+        engineRef.current.getPendingChoice() !== null
+      ) {
+        return;
+      }
+      e.preventDefault();
+      engineRef.current.adjustCameraZoom(e.deltaY < 0 ? 0.12 : -0.12);
+    };
+    stage.addEventListener('wheel', onWheel, { passive: false });
+    return () => stage.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const syncWorldPointer = (clientX: number, clientY: number) => {
+    const stage = stageRef.current;
+    if (!stage) return null;
+    const screenPt = TouchControlController.clientToArena(
+      clientX,
+      clientY,
       stage.getBoundingClientRect()
     );
-    engineRef.current.setCursor(pt.x, pt.y);
+    lastScreenPointerRef.current = screenPt;
+    engineRef.current.setNormalizedPointerOffset(
+      (screenPt.x - ARENA_WIDTH * 0.5) / (ARENA_WIDTH * 0.5),
+      (screenPt.y - ARENA_HEIGHT * 0.5) / (ARENA_HEIGHT * 0.5)
+    );
+    const wPt = screenToWorld(
+      engineRef.current.getCameraState(),
+      screenPt.x,
+      screenPt.y,
+      worldPtScratchRef.current
+    );
+    engineRef.current.setCursor(wPt.x, wPt.y);
+    return wPt;
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const moveRes = touchCtrlRef.current.handleStagePointerMove(
+      e.pointerId,
+      e.pointerType,
+      e.clientX,
+      e.clientY
+    );
+    if (moveRes.pinchZoomDelta !== 0) {
+      engineRef.current.adjustCameraZoom(moveRes.pinchZoomDelta);
+      return;
+    }
+    if (!touchCtrlRef.current.shouldTrackMove(e.pointerId, e.pointerType)) return;
+    syncWorldPointer(e.clientX, e.clientY);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -801,30 +937,17 @@ export const SignalBreacherApp: React.FC = () => {
       return;
     }
 
-    const stage = stageRef.current;
-    if (stage) {
-      const pt = TouchControlController.clientToArena(
-        e.clientX,
-        e.clientY,
-        stage.getBoundingClientRect()
-      );
-      engineRef.current.setCursor(pt.x, pt.y);
-    }
+    const wPt = syncWorldPointer(e.clientX, e.clientY);
 
     if (placingDecorationKindRef.current !== null) {
-      if (stage) {
-        const pt = TouchControlController.clientToArena(
-          e.clientX,
-          e.clientY,
-          stage.getBoundingClientRect()
-        );
+      if (wPt) {
         const meta = DECORATION_KIND_META[placingDecorationKindRef.current];
         const nextProp: DecorationProp = {
           id: `deco_${Date.now().toString(36)}`,
           kind: placingDecorationKindRef.current,
           label: `${meta.label} #${decorationsRef.current.length + 1}`,
-          x: Math.round(Math.max(20, Math.min(ARENA_WIDTH - 20, pt.x))),
-          y: Math.round(Math.max(20, Math.min(ARENA_HEIGHT - 20, pt.y))),
+          x: Math.round(Math.max(40, Math.min(WORLD_WIDTH - 40, wPt.x))),
+          y: Math.round(Math.max(40, Math.min(WORLD_HEIGHT - 40, wPt.y))),
           scale: meta.defaultScale,
           rotation: 0,
           rotSpeed: meta.defaultRotSpeed,
@@ -844,6 +967,8 @@ export const SignalBreacherApp: React.FC = () => {
       !isPaused &&
       activeMenu === null &&
       !fusionLabOpen &&
+      !skillTreeOpen &&
+      !tutorialOpen &&
       !studioOpen &&
       hud.pendingChoice === null &&
       hud.pendingReplacementOffer === null &&
@@ -853,9 +978,14 @@ export const SignalBreacherApp: React.FC = () => {
       e.pointerId,
       e.pointerType,
       e.button,
-      canControlArena
+      canControlArena,
+      e.clientX,
+      e.clientY
     );
-    if (action.trackAim && e.pointerType !== 'mouse') {
+    if (action.cancelOverclockHold) {
+      engineRef.current.setOverclockHoldActive(false);
+    }
+    if ((action.trackAim || action.cancelOverclockHold) && e.pointerType !== 'mouse') {
       try {
         e.currentTarget.setPointerCapture?.(e.pointerId);
       } catch {
@@ -988,6 +1118,8 @@ export const SignalBreacherApp: React.FC = () => {
     !isPaused &&
     activeMenu === null &&
     !fusionLabOpen &&
+    !skillTreeOpen &&
+    !tutorialOpen &&
     !studioOpen &&
     !customizerOpen &&
     hud.pendingChoice === null &&
@@ -1062,6 +1194,58 @@ export const SignalBreacherApp: React.FC = () => {
                       }}
                     />
                   </div>
+                  {/* Compact Deep Void Zoom Control (- / 1x / +) */}
+                  <div
+                    data-testid="hud-zoom-controls"
+                    className="pointer-events-auto flex items-center rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/92 text-[11px] font-mono overflow-hidden"
+                    onPointerDown={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      data-testid="hud-zoom-out"
+                      title="Zoom Out"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        e.currentTarget.blur();
+                        engineRef.current.adjustCameraZoom(-0.2);
+                        setHud(engineRef.current.getHudSnapshot());
+                      }}
+                      className="px-1.5 py-0.5 text-[var(--sb-text-secondary)] hover:text-[var(--sb-accent)] cursor-pointer"
+                    >
+                      −
+                    </button>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      data-testid="hud-zoom-reset"
+                      title="Reset Zoom"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        e.currentTarget.blur();
+                        engineRef.current.setCameraZoom(CAMERA_DEFAULT_ZOOM);
+                        setHud(engineRef.current.getHudSnapshot());
+                      }}
+                      className="px-1 py-0.5 text-[var(--sb-accent)] font-bold tabular-nums cursor-pointer"
+                    >
+                      {hud.cameraZoom.toFixed(1)}x
+                    </button>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      data-testid="hud-zoom-in"
+                      title="Zoom In"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        e.currentTarget.blur();
+                        engineRef.current.adjustCameraZoom(0.2);
+                        setHud(engineRef.current.getHudSnapshot());
+                      }}
+                      className="px-1.5 py-0.5 text-[var(--sb-text-secondary)] hover:text-[var(--sb-accent)] cursor-pointer"
+                    >
+                      +
+                    </button>
+                  </div>
                   {hud.combo > 1 && (
                     <div className="px-1.5 py-0.5 rounded border border-purple-400/50 bg-purple-500/15 text-purple-300 font-bold tabular-nums">
                       {hud.combo}x
@@ -1126,6 +1310,28 @@ export const SignalBreacherApp: React.FC = () => {
                       className="px-2 py-1 rounded border border-emerald-400 bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-200 font-bold cursor-pointer tabular-nums"
                     >
                       {tr('hudExtract')} ({hud.extractionWindowSec.toFixed(0)}s)
+                    </button>
+                  )}
+
+                  {(hud.unspentSkillPoints > 0 || !compactHud) && (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      data-testid="hud-skills-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        e.currentTarget.blur();
+                        setSkillTreeOpen(true);
+                      }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className={`px-2 py-1 rounded border font-bold cursor-pointer tabular-nums ${
+                        hud.unspentSkillPoints > 0
+                          ? 'border-amber-400 bg-amber-500/25 hover:bg-amber-500/40 text-amber-100 animate-pulse'
+                          : 'border-[var(--sb-border)] bg-[var(--sb-surface)]/92 hover:border-[var(--sb-accent)] text-[var(--sb-text-secondary)]'
+                      }`}
+                    >
+                      {tr('hudSkills')}
+                      {hud.unspentSkillPoints > 0 ? ` +${hud.unspentSkillPoints}` : ''}
                     </button>
                   )}
 
@@ -1437,6 +1643,8 @@ export const SignalBreacherApp: React.FC = () => {
         {hud.phase === RunPhase.ActiveRun &&
           hud.pendingStoryBeat !== null &&
           !isPaused &&
+          !skillTreeOpen &&
+          !tutorialOpen &&
           activeMenu === null &&
           !studioOpen &&
           placingDecorationKind === null &&
@@ -1464,6 +1672,8 @@ export const SignalBreacherApp: React.FC = () => {
         {hud.phase === RunPhase.ActiveRun &&
           (hud.pendingChoice !== null || hud.pendingReplacementOffer !== null) &&
           !fusionLabOpen &&
+          !skillTreeOpen &&
+          !tutorialOpen &&
           !isPaused &&
           activeMenu === null &&
           !studioOpen && (
@@ -1507,8 +1717,30 @@ export const SignalBreacherApp: React.FC = () => {
           />
         )}
 
-        {hud.phase === RunPhase.ActiveRun && isPaused && activeMenu === null && !studioOpen && (
+        {skillTreeOpen && (
+          <TacticalSkillTreeModal
+            unspentSkillPoints={hud.unspentSkillPoints}
+            ranks={hud.tacticalSkillRanks}
+            isActiveRun={hud.phase === RunPhase.ActiveRun}
+            onUpgradeSkill={handleUpgradeTacticalSkill}
+            onClose={() => setSkillTreeOpen(false)}
+          />
+        )}
+
+        {tutorialOpen && <TutorialOverlay onComplete={completeTutorial} />}
+
+        {hud.phase === RunPhase.ActiveRun &&
+          isPaused &&
+          !skillTreeOpen &&
+          !tutorialOpen &&
+          activeMenu === null &&
+          !studioOpen && (
           <PauseOverlay
+            unspentSkillPoints={hud.unspentSkillPoints}
+            onOpenSkillTree={() => {
+              setIsPaused(false);
+              setSkillTreeOpen(true);
+            }}
             onResume={() => setIsPaused(false)}
             onRestart={startNewRun}
             onOpenMenu={(m) => {
@@ -1566,6 +1798,10 @@ export const SignalBreacherApp: React.FC = () => {
             onResumeAutoMood={handleResumeAutoMood}
             onResetSave={handleResetSave}
             onImportProfile={handleImportProfile}
+            onReplayTutorial={() => {
+              setActiveMenu(null);
+              setTutorialOpen(true);
+            }}
           />
         )}
 

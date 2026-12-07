@@ -114,24 +114,24 @@ export const AUDIO_STINGER_URLS: Readonly<Record<string, readonly string[]>> = {
 };
 
 export const AUDIO_SFX_URLS: Readonly<Record<string, readonly string[]>> = {
-  overclock: ['./assets/audio/sfx/overclock_blast.mp3', './assets/audio/sfx/overclock_blast_v2.mp3'],
-  arc_zap: ['./assets/audio/sfx/arc_zap.mp3', './assets/audio/sfx/arc_zap_v2.mp3'],
-  cryo_shatter: ['./assets/audio/sfx/cryo_shatter.mp3', './assets/audio/sfx/cryo_shatter_v2.mp3'],
-  null_mine_detonate: [
-    './assets/audio/sfx/null_mine_detonate.mp3',
-    './assets/audio/sfx/null_mine_detonate_v2.mp3',
-  ],
-  rail_dart_shot: ['./assets/audio/sfx/rail_dart_shot.mp3', './assets/audio/sfx/rail_dart_shot_v2.mp3'],
-  comms_blip: ['./assets/audio/sfx/story_comms.mp3', './assets/audio/sfx/story_comms_v2.mp3'],
-  bolt_intercept: [
-    './assets/audio/sfx/void_bolt_intercept.mp3',
-    './assets/audio/sfx/void_bolt_intercept_v2.mp3',
-  ],
+  overclock: ['./assets/audio/sfx/overclock_blast.mp3'],
+  arc_zap: ['./assets/audio/sfx/arc_zap.mp3'],
+  cryo_shatter: ['./assets/audio/sfx/cryo_shatter.mp3'],
+  null_mine_detonate: ['./assets/audio/sfx/null_mine_detonate.mp3'],
+  rail_dart_shot: ['./assets/audio/sfx/rail_dart_shot.mp3'],
+  comms_blip: ['./assets/audio/sfx/story_comms.mp3'],
+  bolt_intercept: ['./assets/audio/sfx/void_bolt_intercept.mp3'],
   turret_shot: ['./assets/audio/sfx/turret_shot.mp3'],
   beam_hum: ['./assets/audio/sfx/beam_hum.mp3'],
   mortar_blast: ['./assets/audio/sfx/mortar_blast.mp3'],
   paint_lock: ['./assets/audio/sfx/paint_lock.mp3'],
   chaos_overclock: ['./assets/audio/sfx/chaos_overclock.mp3'],
+  shatter: ['./assets/audio/sfx/shatter.mp3'],
+  corruptor_drain: ['./assets/audio/sfx/corruptor_drain.mp3'],
+  core_hit: ['./assets/audio/sfx/core_hit.mp3'],
+  core_critical: ['./assets/audio/sfx/core_critical.mp3'],
+  elite_spawn: ['./assets/audio/sfx/elite_spawn.mp3'],
+  upgrade_purchase: ['./assets/audio/sfx/upgrade_purchase.mp3'],
 };
 
 /** Looks up an OST track definition cleanly by id, defaulting to Track 01. */

@@ -2,6 +2,7 @@ import { kindNumToAssetSlot } from '../assets/assetPackRegistry';
 import { sharedWeaponComposer } from '../assets/layeredWeaponComposer';
 import type { SpriteAtlasLoader } from '../assets/spriteAtlasLoader';
 import { renderDecorations } from '../decorations/decorationRenderer';
+import { isWorldPointInView, worldToScreen } from '../engine/cameraController';
 import { getThemeDefinition } from '../themes/themeRegistry';
 import { rgbToRgbaCss } from '../utils/color';
 import {
@@ -9,14 +10,19 @@ import {
   ARENA_WIDTH,
   type EngineRenderFrame,
   type RenderVisualOptions,
+  type SniperBeamView,
   type TurretSoAView,
 } from './rendererTypes';
 import { StaticBackdropCache } from './staticBackdropCache';
+
+const ORBITAL_RING_RADII = [320, 680, 1120, 1500] as const;
 
 export class CanvasOverlayRenderer {
   private dpr: number;
   private animTimeSec = 0;
   private readonly backdropCache = new StaticBackdropCache();
+  private readonly camViewScratch = { x: 0, y: 0, zoom: 1 };
+  private readonly screenPtScratch = { x: 0, y: 0 };
 
   constructor(dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1)) {
     this.dpr = Math.max(0.75, Math.min(2, dpr));
@@ -56,6 +62,10 @@ export class CanvasOverlayRenderer {
     const useSprites = options.artMode === 'nanobanana_sprites' && Boolean(spriteAtlas);
     const showDecor = options.showDecorations !== false && Boolean(options.decorations?.length);
     const theme = getThemeDefinition(options.themeId);
+    const camZoom = Math.max(0.45, frame.cameraZoom || 1);
+    this.camViewScratch.x = frame.cameraX;
+    this.camViewScratch.y = frame.cameraY;
+    this.camViewScratch.zoom = camZoom;
 
     if (includeFallbackArena) {
       const staticBg = this.backdropCache.getOrBuild(this.dpr, options, true, spriteAtlas);
@@ -76,7 +86,10 @@ export class CanvasOverlayRenderer {
     }
 
     ctx.save();
-    ctx.translate(frame.shakeX, frame.shakeY);
+    // Unified world->screen camera projection with post-zoom screen-space shake (matches WebGL2 shaders)
+    ctx.translate(ARENA_WIDTH * 0.5 + frame.shakeX, ARENA_HEIGHT * 0.5 + frame.shakeY);
+    ctx.scale(camZoom, camZoom);
+    ctx.translate(-frame.cameraX, -frame.cameraY);
 
     if (showDecor && options.decorations) {
       renderDecorations(
@@ -87,7 +100,8 @@ export class CanvasOverlayRenderer {
         useSprites,
         spriteAtlas,
         options.reducedMotion,
-        'dynamic_only'
+        'all',
+        this.camViewScratch
       );
       renderDecorations(
         ctx,
@@ -97,7 +111,8 @@ export class CanvasOverlayRenderer {
         useSprites,
         spriteAtlas,
         options.reducedMotion,
-        'all'
+        'all',
+        this.camViewScratch
       );
     }
 
@@ -133,7 +148,8 @@ export class CanvasOverlayRenderer {
       }
     }
 
-    // 0b. Corruptor Tether Beams, Dive Telegraphs & Squadron Flight Trails
+    // 0b. Corruptor Tether Beams, Void Sniper Sightlines, Dive Telegraphs & Squadron Flight Trails
+    this.drawSniperBeams(ctx, frame.sniperBeams);
     const tethers = frame.corruptorTethers;
     for (let i = 0; i < tethers.count; i++) {
       const ch = tethers.chargeRatio[i];
@@ -187,15 +203,22 @@ export class CanvasOverlayRenderer {
       }
     }
 
+    if (!options.reducedMotion) {
+      this.drawThrusterCones(ctx, frame);
+    }
+
     if (useSprites && spriteAtlas) {
-      // Shards (64px mip)
-      const shardImg = spriteAtlas.getDrawable('data_shard', 64);
+      // Shards (128px mip for crisp 2.0x zoom crystal detail)
+      const shardImg = spriteAtlas.getDrawable('data_shard', 128);
       if (shardImg) {
         const shards = frame.shards;
         for (let i = 0; i < shards.count; i++) {
-          const size = shards.radius[i] * 2.8;
+          const sx = shards.x[i];
+          const sy = shards.y[i];
+          if (!isWorldPointInView(this.camViewScratch, sx, sy, 32)) continue;
+          const size = shards.radius[i] * 3.0;
           ctx.save();
-          ctx.translate(shards.x[i], shards.y[i]);
+          ctx.translate(sx, sy);
           ctx.rotate(shards.rotation[i]);
           ctx.drawImage(shardImg, -size * 0.5, -size * 0.5, size, size);
           ctx.restore();
@@ -204,17 +227,20 @@ export class CanvasOverlayRenderer {
 
       // Projectiles, Mines & Enemy Void Bolts (64px mip)
       for (let i = 0; i < projs.count; i++) {
+        const px = projs.x[i];
+        const py = projs.y[i];
+        if (!isWorldPointInView(this.camViewScratch, px, py, 36)) continue;
         const pSlot =
           projs.ptype[i] === 1
             ? 'null_mine'
             : projs.ptype[i] === 3
               ? 'void_bolt'
               : 'rail_dart';
-        const pImg = spriteAtlas.getDrawable(pSlot, 64);
+        const pImg = spriteAtlas.getDrawable(pSlot, 128);
         if (!pImg) continue;
-        const size = projs.ptype[i] === 1 ? 26 : projs.ptype[i] === 3 ? 22 : 24;
+        const size = projs.ptype[i] === 1 ? 30 : projs.ptype[i] === 3 ? 26 : 28;
         ctx.save();
-        ctx.translate(projs.x[i], projs.y[i]);
+        ctx.translate(px, py);
         ctx.rotate(projs.rotation[i]);
         ctx.drawImage(pImg, -size * 0.5, -size * 0.5, size, size);
         ctx.restore();
@@ -223,19 +249,26 @@ export class CanvasOverlayRenderer {
       // Nodes (128px mip), Core & Boss (256px)
       const nodesForSprite = frame.nodes;
       for (let i = 0; i < nodesForSprite.count; i++) {
+        const nx = nodesForSprite.x[i];
+        const ny = nodesForSprite.y[i];
+        const size = nodesForSprite.radius[i] * 2.45;
+        if (!isWorldPointInView(this.camViewScratch, nx, ny, size)) continue;
         const slotId = kindNumToAssetSlot(
           nodesForSprite.kind[i],
           Boolean(nodesForSprite.isBoss[i]),
           Boolean(nodesForSprite.isElite[i])
         );
         const bucket =
-          nodesForSprite.isBoss[i] || nodesForSprite.kind[i] === 5 ? 256 : 128;
+          nodesForSprite.isBoss[i] || nodesForSprite.kind[i] === 5
+            ? undefined
+            : nodesForSprite.isElite[i] || nodesForSprite.kind[i] === 3
+              ? 256
+              : 128;
         const img = spriteAtlas.getDrawable(slotId, bucket);
         if (!img) continue;
-        const size = nodesForSprite.radius[i] * 2.4;
         ctx.save();
         ctx.globalAlpha = nodesForSprite.alpha[i];
-        ctx.translate(nodesForSprite.x[i], nodesForSprite.y[i]);
+        ctx.translate(nx, ny);
         ctx.rotate(nodesForSprite.rotation[i]);
         ctx.drawImage(img, -size * 0.5, -size * 0.5, size, size);
         if (nodesForSprite.r[i] + nodesForSprite.g[i] + nodesForSprite.b[i] >= 2.85) {
@@ -369,7 +402,7 @@ export class CanvasOverlayRenderer {
     this.drawTurrets(ctx, frame.turrets, useSprites);
 
     const drones = frame.drones;
-    const droneImg = useSprites && spriteAtlas ? spriteAtlas.getDrawable('escort_drone', 64) : null;
+    const droneImg = useSprites && spriteAtlas ? spriteAtlas.getDrawable('escort_drone', 128) : null;
     for (let i = 0; i < drones.count; i++) {
       const dx = drones.x[i];
       const dy = drones.y[i];
@@ -472,6 +505,11 @@ export class CanvasOverlayRenderer {
 
     ctx.restore();
 
+    // 4b. Screen-space Off-Screen Threat Edge Indicators (Elites, Boss, Void Snipers outside frustum)
+    if (frame.phase === 'ActiveRun') {
+      this.drawOffscreenThreatIndicators(ctx, frame, theme.arena.threatBoss);
+    }
+
     // 5. Optional 9:16 TikTok / Shorts Safe-Zone Guide (405px centered corridor on 1280x720)
     if (options.showShortsSafeGuide) {
       const corridorW = Math.round((ARENA_HEIGHT * 9) / 16);
@@ -521,6 +559,124 @@ export class CanvasOverlayRenderer {
     ctx.restore();
   }
 
+  private drawSniperBeams(ctx: CanvasRenderingContext2D, sniperBeams: SniperBeamView): void {
+    if (sniperBeams.count <= 0) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 0; i < sniperBeams.count; i++) {
+      const ch = sniperBeams.chargeRatio[i];
+      const pulse = 0.72 + 0.28 * Math.sin(this.animTimeSec * 24 + i);
+      ctx.beginPath();
+      ctx.moveTo(sniperBeams.x1[i], sniperBeams.y1[i]);
+      ctx.lineTo(sniperBeams.x2[i], sniperBeams.y2[i]);
+      ctx.setLineDash(ch > 0.72 ? [] : [10, 8]);
+      ctx.strokeStyle = `rgba(244, 63, 94, ${(0.24 + ch * 0.68) * pulse})`;
+      ctx.lineWidth = 1.2 + ch * 2.4;
+      ctx.stroke();
+
+      if (ch > 0.6) {
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(sniperBeams.x1[i], sniperBeams.y1[i]);
+        ctx.lineTo(sniperBeams.x2[i], sniperBeams.y2[i]);
+        ctx.strokeStyle = `rgba(255, 228, 230, ${(ch - 0.6) * 2.0})`;
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  private drawThrusterCones(ctx: CanvasRenderingContext2D, frame: EngineRenderFrame): void {
+    const nodes = frame.nodes;
+    ctx.save();
+    for (let i = 0; i < nodes.count; i++) {
+      if (nodes.dissolving[i] || nodes.kind[i] === 5) continue;
+      const spd = nodes.speed[i];
+      if (spd < 28) continue;
+      const nx = nodes.x[i];
+      const ny = nodes.y[i];
+      const nr = nodes.radius[i];
+      if (!isWorldPointInView(this.camViewScratch, nx, ny, nr + 24)) continue;
+
+      const ang = nodes.rotation[i];
+      const flicker = 0.78 + 0.22 * Math.sin(this.animTimeSec * 36 + i * 2.1);
+      const len = Math.min(26, (nr * 0.55 + spd * 0.045) * flicker);
+      const backX = nx - Math.cos(ang) * (nr * 0.85);
+      const backY = ny - Math.sin(ang) * (nr * 0.85);
+      const tipX = backX - Math.cos(ang) * len;
+      const tipY = backY - Math.sin(ang) * len;
+      const perpX = -Math.sin(ang) * (nr * 0.26);
+      const perpY = Math.cos(ang) * (nr * 0.26);
+
+      ctx.beginPath();
+      ctx.moveTo(backX + perpX, backY + perpY);
+      ctx.lineTo(tipX, tipY);
+      ctx.lineTo(backX - perpX, backY - perpY);
+      ctx.closePath();
+      ctx.fillStyle = nodes.isSniper[i]
+        ? 'rgba(244, 63, 94, 0.52)'
+        : nodes.isElite[i]
+          ? 'rgba(251, 146, 60, 0.55)'
+          : 'rgba(251, 191, 36, 0.36)';
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawOffscreenThreatIndicators(
+    ctx: CanvasRenderingContext2D,
+    frame: EngineRenderFrame,
+    bossHex: string
+  ): void {
+    const nodes = frame.nodes;
+    const pad = 26;
+    const cx = ARENA_WIDTH * 0.5;
+    const cy = ARENA_HEIGHT * 0.5;
+    const maxDx = cx - pad;
+    const maxDy = cy - pad;
+
+    ctx.save();
+    for (let i = 0; i < nodes.count; i++) {
+      if (nodes.dissolving[i] || nodes.kind[i] === 5) continue;
+      const isBoss = Boolean(nodes.isBoss[i]);
+      const isElite = Boolean(nodes.isElite[i]);
+      const isSniper = Boolean(nodes.isSniper[i]);
+      if (!isBoss && !isElite && !isSniper) continue;
+
+      const sp = worldToScreen(this.camViewScratch, nodes.x[i], nodes.y[i], this.screenPtScratch);
+      if (sp.x >= 16 && sp.x <= ARENA_WIDTH - 16 && sp.y >= 16 && sp.y <= ARENA_HEIGHT - 16) {
+        continue;
+      }
+
+      const dx = sp.x - cx;
+      const dy = sp.y - cy;
+      const scale = Math.min(maxDx / Math.max(1, Math.abs(dx)), maxDy / Math.max(1, Math.abs(dy)));
+      const ix = cx + dx * scale;
+      const iy = cy + dy * scale;
+      const ang = Math.atan2(dy, dx);
+      const sz = isBoss ? 11 : isElite ? 9 : 7.5;
+
+      ctx.save();
+      ctx.translate(ix, iy);
+      ctx.rotate(ang);
+      ctx.beginPath();
+      ctx.moveTo(sz, 0);
+      ctx.lineTo(-sz * 0.8, sz * 0.72);
+      ctx.lineTo(-sz * 0.35, 0);
+      ctx.lineTo(-sz * 0.8, -sz * 0.72);
+      ctx.closePath();
+      ctx.fillStyle = isBoss ? bossHex : isSniper ? '#F43F5E' : '#FB923C';
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
   private drawTurrets(ctx: CanvasRenderingContext2D, turrets: TurretSoAView, useSprites: boolean): void {
     for (let i = 0; i < turrets.count; i++) {
       const tx = turrets.x[i];
@@ -528,11 +684,13 @@ export class CanvasOverlayRenderer {
       const tr = turrets.radius[i];
       const ang = turrets.angle[i];
       const kind = turrets.kind[i];
+      const recoilPx = turrets.recoil[i] * 5.2;
+      const flash = turrets.muzzleFlash[i];
       const col = `rgb(${Math.round(turrets.r[i] * 255)}, ${Math.round(turrets.g[i] * 255)}, ${Math.round(turrets.b[i] * 255)})`;
-      const turretSprite = useSprites ? sharedWeaponComposer.getTurretSpriteMip64(kind) : null;
+      const turretSprite = useSprites ? sharedWeaponComposer.getTurretSpriteMip128(kind) : null;
 
       ctx.save();
-      ctx.translate(tx, ty);
+      ctx.translate(tx - Math.cos(ang) * recoilPx, ty - Math.sin(ang) * recoilPx);
       if (turretSprite) {
         ctx.beginPath();
         ctx.arc(0, 0, tr * 1.15, 0, Math.PI * 2);
@@ -543,8 +701,14 @@ export class CanvasOverlayRenderer {
         ctx.globalAlpha = 1;
         // Top-down weapon chassis artwork faces -Y (up); rotate +90deg so barrels track aim angle
         ctx.rotate(ang + Math.PI * 0.5);
-        const drawSize = tr * 2.55;
+        const drawSize = tr * 2.65;
         ctx.drawImage(turretSprite, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
+        if (flash > 0.05) {
+          ctx.beginPath();
+          ctx.arc(0, -tr * 1.28, 3.5 + flash * 6.5, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 250, 220, ${flash * 0.85})`;
+          ctx.fill();
+        }
         if (turrets.lockedPaint[i]) {
           ctx.beginPath();
           ctx.arc(0, 0, tr * 1.32, 0, Math.PI * 2);
@@ -604,6 +768,13 @@ export class CanvasOverlayRenderer {
         ctx.fill();
       }
 
+      if (flash > 0.05) {
+        ctx.beginPath();
+        ctx.arc(tr * 1.32, 0, 3 + flash * 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 250, 220, ${flash * 0.85})`;
+        ctx.fill();
+      }
+
       if (turrets.lockedPaint[i]) {
         ctx.beginPath();
         ctx.arc(0, 0, tr + 3, 0, Math.PI * 2);
@@ -627,9 +798,23 @@ export class CanvasOverlayRenderer {
     options: RenderVisualOptions
   ): void {
     const theme = getThemeDefinition(options.themeId);
+    const camZoom = Math.max(0.45, frame.cameraZoom || 1);
 
     ctx.save();
-    ctx.translate(frame.shakeX, frame.shakeY);
+    ctx.translate(ARENA_WIDTH * 0.5 + frame.shakeX, ARENA_HEIGHT * 0.5 + frame.shakeY);
+    ctx.scale(camZoom, camZoom);
+    ctx.translate(-frame.cameraX, -frame.cameraY);
+
+    // Subtle Deep Void orbital range rings centered on AEGIS-9
+    ctx.strokeStyle = options.highContrastGrid
+      ? 'rgba(161, 161, 170, 0.20)'
+      : 'rgba(161, 161, 170, 0.09)';
+    ctx.lineWidth = 1.2 / camZoom;
+    for (let i = 0; i < ORBITAL_RING_RADII.length; i++) {
+      ctx.beginPath();
+      ctx.arc(frame.coreX, frame.coreY, ORBITAL_RING_RADII[i], 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     const nodes = frame.nodes;
     for (let i = 0; i < nodes.count; i++) {

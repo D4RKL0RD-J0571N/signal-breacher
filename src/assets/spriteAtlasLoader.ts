@@ -7,11 +7,12 @@ import {
 
 export type SpriteDrawable = HTMLImageElement | HTMLCanvasElement;
 
-export type SpriteMipBucket = 64 | 128 | 256 | 1280;
+export type SpriteMipBucket = 64 | 128 | 256 | 512 | 1280;
 
 interface CachedEntry {
   url: string;
   drawable: SpriteDrawable | null;
+  mip256: SpriteDrawable | null;
   mip128: SpriteDrawable | null;
   mip64: SpriteDrawable | null;
   status: 'loading' | 'ready' | 'error';
@@ -19,24 +20,19 @@ interface CachedEntry {
 
 function resolveSlotMaxDim(slotId: AssetSlotId): SpriteMipBucket {
   if (slotId === 'arena_backdrop') return 1280;
+  if (slotId === 'breach_core' || slotId === 'boss_nullifier' || slotId === 'decor_nebula_cloud') {
+    return 512;
+  }
   if (
     slotId === 'data_shard' ||
     slotId === 'rail_dart' ||
     slotId === 'void_bolt' ||
-    slotId === 'null_mine'
+    slotId === 'null_mine' ||
+    slotId === 'escort_drone'
   ) {
-    return 64;
+    return 128;
   }
-  if (
-    slotId === 'breach_core' ||
-    slotId === 'boss_nullifier' ||
-    slotId === 'elite_aegis' ||
-    slotId === 'elite_vortex' ||
-    slotId.startsWith('decor_')
-  ) {
-    return 256;
-  }
-  return 128;
+  return 256;
 }
 
 function downscaleToCanvas(src: SpriteDrawable, maxDim: number): SpriteDrawable {
@@ -84,9 +80,18 @@ export class SpriteAtlasLoader {
     for (const fn of this.listeners) fn();
   }
 
+  /** Returns true only when the user explicitly supplied a custom Studio URL/file for a slot. */
+  hasCustomOverride(slotId: AssetSlotId): boolean {
+    return Boolean(this.overrides.customUrls[slotId]?.trim());
+  }
+
   syncOverrides(next: AssetPackOverrides): void {
     this.overrides = next;
     for (const def of ASSET_SLOT_DEFINITIONS) {
+      if (def.id === 'arena_backdrop' && !this.hasCustomOverride('arena_backdrop')) {
+        this.cache.delete(def.id);
+        continue;
+      }
       const targetUrl = resolveSlotUrl(def.id, next);
       if (!targetUrl) {
         this.cache.delete(def.id);
@@ -101,6 +106,7 @@ export class SpriteAtlasLoader {
       const entry: CachedEntry = {
         url: targetUrl,
         drawable: null,
+        mip256: null,
         mip128: null,
         mip64: null,
         status: 'loading',
@@ -117,6 +123,7 @@ export class SpriteAtlasLoader {
           ? this.ensureTransparentBackground(scaled)
           : scaled;
         entry.drawable = processed;
+        entry.mip256 = maxDim > 256 ? downscaleToCanvas(processed, 256) : processed;
         entry.mip128 = maxDim > 128 ? downscaleToCanvas(processed, 128) : processed;
         entry.mip64 = maxDim > 64 ? downscaleToCanvas(processed, 64) : processed;
         entry.status = 'ready';
@@ -125,6 +132,7 @@ export class SpriteAtlasLoader {
       img.onerror = () => {
         if (this.cache.get(def.id) !== entry) return;
         entry.drawable = null;
+        entry.mip256 = null;
         entry.mip128 = null;
         entry.mip64 = null;
         entry.status = 'error';
@@ -228,13 +236,14 @@ export class SpriteAtlasLoader {
     }
   }
 
-  /** Returns cached sprite drawable, optionally selecting pre-downscaled 64px or 128px mipmaps. */
+  /** Returns cached sprite drawable, optionally selecting pre-downscaled 64px, 128px, or 256px mipmaps. */
   getDrawable(slotId: AssetSlotId, bucket?: 64 | 128 | 256): SpriteDrawable | null {
     if (this.overrides.disabledSlots.includes(slotId)) return null;
     const entry = this.cache.get(slotId);
     if (!entry || entry.status !== 'ready') return null;
     if (bucket === 64) return entry.mip64 ?? entry.drawable;
     if (bucket === 128) return entry.mip128 ?? entry.drawable;
+    if (bucket === 256) return entry.mip256 ?? entry.drawable;
     return entry.drawable;
   }
 

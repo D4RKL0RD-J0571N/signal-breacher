@@ -30,6 +30,8 @@ export class WebGL2InstancedSignalRenderer {
   private readonly uBackdropHighContrast: WebGLUniformLocation | null;
   private readonly uBackdropShake: WebGLUniformLocation | null;
   private readonly uBackdropArenaSize: WebGLUniformLocation | null;
+  private readonly uBackdropCameraView: WebGLUniformLocation | null;
+  private readonly uBackdropCorePos: WebGLUniformLocation | null;
   private readonly uBackdropTimeSec: WebGLUniformLocation | null;
   private readonly uBackdropGridOpacity: WebGLUniformLocation | null;
   private readonly uBackdropCoreGlow: WebGLUniformLocation | null;
@@ -48,6 +50,7 @@ export class WebGL2InstancedSignalRenderer {
   private readonly instanceDynamicVbo: WebGLBuffer;
   private readonly uInstanceShake: WebGLUniformLocation | null;
   private readonly uInstanceArenaSize: WebGLUniformLocation | null;
+  private readonly uInstanceCameraView: WebGLUniformLocation | null;
   private readonly uInstanceGlowBoost: WebGLUniformLocation | null;
 
   private readonly fxProgram: WebGLProgram;
@@ -56,6 +59,7 @@ export class WebGL2InstancedSignalRenderer {
   private readonly uFxShake: WebGLUniformLocation | null;
   private readonly uFxTimeSec: WebGLUniformLocation | null;
   private readonly uFxArenaSize: WebGLUniformLocation | null;
+  private readonly uFxCameraView: WebGLUniformLocation | null;
   private readonly uFxGlowBoost: WebGLUniformLocation | null;
   private readonly uFxReticlePrimary: WebGLUniformLocation | null;
   private readonly uFxReticleSecondary: WebGLUniformLocation | null;
@@ -84,6 +88,8 @@ export class WebGL2InstancedSignalRenderer {
     this.uBackdropHighContrast = gl.getUniformLocation(this.backdropProgram, 'uHighContrast');
     this.uBackdropShake = gl.getUniformLocation(this.backdropProgram, 'uShakeOffset');
     this.uBackdropArenaSize = gl.getUniformLocation(this.backdropProgram, 'uArenaSize');
+    this.uBackdropCameraView = gl.getUniformLocation(this.backdropProgram, 'uCameraView');
+    this.uBackdropCorePos = gl.getUniformLocation(this.backdropProgram, 'uCorePos');
     this.uBackdropTimeSec = gl.getUniformLocation(this.backdropProgram, 'uTimeSec');
     this.uBackdropGridOpacity = gl.getUniformLocation(this.backdropProgram, 'uGridOpacity');
     this.uBackdropCoreGlow = gl.getUniformLocation(this.backdropProgram, 'uCoreGlow');
@@ -111,6 +117,7 @@ export class WebGL2InstancedSignalRenderer {
     this.instanceDynamicVbo = iDyn;
     this.uInstanceShake = gl.getUniformLocation(this.instanceProgram, 'uShakeOffset');
     this.uInstanceArenaSize = gl.getUniformLocation(this.instanceProgram, 'uArenaSize');
+    this.uInstanceCameraView = gl.getUniformLocation(this.instanceProgram, 'uCameraView');
     this.uInstanceGlowBoost = gl.getUniformLocation(this.instanceProgram, 'uGlowBoost');
     this.bindInstanceAttributes(gl, iVao, quadVbo, iDyn);
 
@@ -123,6 +130,7 @@ export class WebGL2InstancedSignalRenderer {
     this.uFxShake = gl.getUniformLocation(this.fxProgram, 'uShakeOffset');
     this.uFxTimeSec = gl.getUniformLocation(this.fxProgram, 'uTimeSec');
     this.uFxArenaSize = gl.getUniformLocation(this.fxProgram, 'uArenaSize');
+    this.uFxCameraView = gl.getUniformLocation(this.fxProgram, 'uCameraView');
     this.uFxGlowBoost = gl.getUniformLocation(this.fxProgram, 'uGlowBoost');
     this.uFxReticlePrimary = gl.getUniformLocation(this.fxProgram, 'uReticlePrimary');
     this.uFxReticleSecondary = gl.getUniformLocation(this.fxProgram, 'uReticleSecondary');
@@ -232,12 +240,14 @@ export class WebGL2InstancedSignalRenderer {
     const cfg = options.shaderConfig ?? createDefaultShaderConfig();
     const theme = getThemeDefinition(options.themeId);
 
-    // Pass 1: Theme-calibrated Obsidian Grid, Starfield, Core Glow, Vignette & Scanlines
+    // Pass 1: Pure Deep Void Space Parallax Starfield, Orbital Rings & Core Bloom
     gl.useProgram(this.backdropProgram);
     gl.bindVertexArray(this.backdropVao);
     gl.uniform1f(this.uBackdropHighContrast, options.highContrastGrid ? 1 : 0);
     gl.uniform2f(this.uBackdropShake, frame.shakeX, frame.shakeY);
     gl.uniform2f(this.uBackdropArenaSize, ARENA_WIDTH, ARENA_HEIGHT);
+    gl.uniform3f(this.uBackdropCameraView, frame.cameraX, frame.cameraY, frame.cameraZoom);
+    gl.uniform2f(this.uBackdropCorePos, frame.coreX, frame.coreY);
     gl.uniform1f(this.uBackdropTimeSec, this.timeSec);
     gl.uniform1f(this.uBackdropGridOpacity, cfg.gridOpacity);
     gl.uniform1f(this.uBackdropCoreGlow, cfg.coreGlowIntensity);
@@ -257,6 +267,7 @@ export class WebGL2InstancedSignalRenderer {
       gl.bindVertexArray(this.instanceVao);
       gl.uniform2f(this.uInstanceShake, frame.shakeX, frame.shakeY);
       gl.uniform2f(this.uInstanceArenaSize, ARENA_WIDTH, ARENA_HEIGHT);
+      gl.uniform3f(this.uInstanceCameraView, frame.cameraX, frame.cameraY, frame.cameraZoom);
       gl.uniform1f(this.uInstanceGlowBoost, cfg.glowBoost);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceDynamicVbo);
       gl.bufferSubData(
@@ -276,6 +287,7 @@ export class WebGL2InstancedSignalRenderer {
       gl.uniform2f(this.uFxShake, frame.shakeX, frame.shakeY);
       gl.uniform1f(this.uFxTimeSec, this.timeSec);
       gl.uniform2f(this.uFxArenaSize, ARENA_WIDTH, ARENA_HEIGHT);
+      gl.uniform3f(this.uFxCameraView, frame.cameraX, frame.cameraY, frame.cameraZoom);
       gl.uniform1f(this.uFxGlowBoost, cfg.glowBoost);
       gl.uniform3f(this.uFxReticlePrimary, retP[0], retP[1], retP[2]);
       gl.uniform3f(this.uFxReticleSecondary, retS[0], retS[1], retS[2]);

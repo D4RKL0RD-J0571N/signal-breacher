@@ -1,5 +1,6 @@
-// Dual SPR <-> SDF Orbital Decoration Renderer
+// Dual SPR <-> SDF Orbital Decoration Renderer with Frustum Culling
 import type { SpriteAtlasLoader } from '../assets/spriteAtlasLoader';
+import { isWorldPointInView, type CameraState } from '../engine/cameraController';
 import {
   DECORATION_KIND_META,
   type DecorationLayer,
@@ -19,7 +20,7 @@ export function isDecorationDynamic(
   return !useSprites && prop.kind === 'nav_beacon';
 }
 
-/** Renders all enabled decorations on the specified layer with SPR/SDF fallback parity. */
+/** Renders all enabled decorations on the specified layer with SPR/SDF fallback parity and frustum culling. */
 export function renderDecorations(
   ctx: CanvasRenderingContext2D,
   decorations: readonly DecorationProp[],
@@ -28,7 +29,8 @@ export function renderDecorations(
   useSprites: boolean,
   spriteAtlas: SpriteAtlasLoader | undefined,
   reducedMotion: boolean,
-  filterMode: DecorationFilterMode = 'all'
+  filterMode: DecorationFilterMode = 'all',
+  camView?: Pick<CameraState, 'x' | 'y' | 'zoom'>
 ): void {
   for (let i = 0; i < decorations.length; i++) {
     const prop = decorations[i];
@@ -39,6 +41,9 @@ export function renderDecorations(
 
     const meta = DECORATION_KIND_META[prop.kind];
     const size = meta.baseSizePx * prop.scale;
+    if (camView && !isWorldPointInView(camView, prop.x, prop.y, size * 0.65)) {
+      continue;
+    }
     const angle = reducedMotion ? prop.rotation : prop.rotation + prop.rotSpeed * timeSec;
     const img = useSprites && spriteAtlas ? spriteAtlas.getDrawable(meta.assetSlot) : null;
 

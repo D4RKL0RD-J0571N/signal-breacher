@@ -294,3 +294,45 @@ test('Free Roam endless config enables unlimited effect stacks, chain re-fusion,
   assert.ok(rf.turrets.count <= 24);
   assert.ok(rf.beams.count <= 32);
 });
+
+test('Shard-controlled XP drops XP on Shards (not instant kill), awards +1 SP per level-up, and chains banked sweeps', () => {
+  const engine = new SignalBreacherEngine(31415);
+  engine.startRun('op_conductor');
+  const startHp = engine.getMaxCoreIntegrity();
+
+  // Park cursor far away, spawn a low-HP square near cursor? Actually kill it with Overclock while keeping distance from spawned shards
+  const targetX = CORE_X + 340;
+  const targetY = CORE_Y;
+  engine.spawnSpecificNode('square', targetX, targetY);
+  engine.setCursor(targetX, targetY);
+  engine.triggerOverclockPulse();
+  // Immediately move cursor far away BEFORE stepping shardPool so dropped XP shards stay uncollected
+  engine.setCursor(100, 100);
+  engine.step(0.05);
+
+  const afterKill = engine.getHudSnapshot();
+  assert.equal(afterKill.runXp, 0, 'Killing enemy does NOT grant instant XP until Shards are absorbed');
+  assert.ok(engine.shardPool.getActiveCount() > 0, 'Dropped shards sit in Deep Void waiting to be collected');
+
+  // Sweep cursor over the dropped shards to absorb them and gain XP
+  engine.setCursor(targetX, targetY);
+  for (let i = 0; i < 20; i++) engine.step(0.05);
+  assert.ok(engine.getHudSnapshot().runXp > 0, 'Absorbing Shards advances XP bar');
+
+  // Multi-level shard burst worth 2+ levels chains cleanly & grants +1 SP per level
+  engine.shardPool.spawnBurst(targetX, targetY, 10, () => 0.5, 90);
+  for (let i = 0; i < 20; i++) engine.step(0.05);
+  assert.ok(engine.getPendingChoice() !== null, 'First level-up draft opens');
+  assert.equal(engine.getUnspentSkillPoints(), 1, 'Level 2 grants +1 Tactical Skill Point');
+
+  // Closing the first draft immediately chains into the next banked level-up!
+  engine.salvageChoiceOffers();
+  assert.ok(engine.getPendingChoice() !== null, 'Banked XP chains smoothly into Level 3 draft');
+  assert.equal(engine.getUnspentSkillPoints(), 2, 'Level 3 grants another +1 SP');
+
+  // Spending 1 SP on Reinforced Hull immediately increases Max & Current Core HP by +12
+  const res = engine.purchaseTacticalSkill('cit_hull_plating');
+  assert.equal(res.ok, true);
+  assert.equal(res.remainingSp, 1);
+  assert.equal(engine.getMaxCoreIntegrity(), startHp + 12);
+});

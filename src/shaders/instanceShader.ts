@@ -9,21 +9,24 @@ layout(location = 2) in vec4 aColorKind;   // r, g, b, kind*10 + alpha
 
 uniform vec2 uShakeOffset;
 uniform vec2 uArenaSize;
+uniform vec3 uCameraView; // camX, camY, zoom
 
 out vec2 vLocalPx;
 out float vRadius;
 out vec3 vColor;
 out float vKind;
 out float vAlpha;
+out float vZoom;
 
 void main() {
   float radius = aPosRotScale.w;
   float kind = floor((aColorKind.w + 0.1) * 0.1);
   float instAlpha = clamp(aColorKind.w - kind * 10.0, 0.0, 1.0);
 
+  float zoom = max(0.45, uCameraView.z);
   float padMult = (kind > 2.5 && kind < 3.5) ? 1.55 : 1.28;
-  float extent = radius * padMult + 3.0;
-  vec2 worldCenter = aPosRotScale.xy + uShakeOffset;
+  float extent = radius * padMult + 3.0 / zoom;
+  vec2 worldCenter = aPosRotScale.xy;
   vec2 worldPos = worldCenter + aUnitPos * extent;
 
   float c = cos(-aPosRotScale.z);
@@ -35,10 +38,12 @@ void main() {
   vColor = aColorKind.rgb;
   vKind = kind;
   vAlpha = instAlpha;
+  vZoom = zoom;
 
+  vec2 screenPos = (worldPos - uCameraView.xy) * zoom + uArenaSize * 0.5 + uShakeOffset;
   vec2 ndc = vec2(
-    (worldPos.x / uArenaSize.x) * 2.0 - 1.0,
-    1.0 - (worldPos.y / uArenaSize.y) * 2.0
+    (screenPos.x / uArenaSize.x) * 2.0 - 1.0,
+    1.0 - (screenPos.y / uArenaSize.y) * 2.0
   );
   gl_Position = vec4(ndc, 0.0, 1.0);
 }
@@ -52,6 +57,7 @@ in float vRadius;
 in vec3 vColor;
 in float vKind;
 in float vAlpha;
+in float vZoom;
 
 uniform float uGlowBoost;
 
@@ -126,9 +132,9 @@ void main() {
   fillCol = mix(fillCol, vec3(0.92, 0.97, 1.0), isFlash);
   rimCol = mix(rimCol, vec3(1.0), isFlash);
 
-  float aa = 1.25;
+  float aa = 1.25 / max(0.45, vZoom);
   float bodyAlpha = 1.0 - smoothstep(-aa, aa, d);
-  float rimMask = smoothstep(-2.4, -0.6, d) * (1.0 - smoothstep(0.0, aa, d));
+  float rimMask = smoothstep(-2.4 / max(0.45, vZoom), -0.6 / max(0.45, vZoom), d) * (1.0 - smoothstep(0.0, aa, d));
   float innerCore = 1.0 - smoothstep(-r * 0.48, -r * 0.15, d);
 
   vec3 col = mix(fillCol, rimCol * uGlowBoost, rimMask);

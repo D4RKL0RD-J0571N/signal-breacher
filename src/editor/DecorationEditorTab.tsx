@@ -6,6 +6,7 @@ import {
   type DecorationProp,
 } from '../decorations/decorationRegistry';
 import { useI18n } from '../i18n/i18n';
+import { CORE_X, CORE_Y } from '../renderer/rendererTypes';
 
 interface DecorationEditorTabProps {
   decorations: DecorationProp[];
@@ -41,8 +42,8 @@ export const DecorationEditorTab: React.FC<DecorationEditorTabProps> = ({
       id: `dec_${kind}_${Date.now().toString(36)}`,
       kind,
       label: `${meta.label} #${decorations.length + 1}`,
-      x: 320 + ((decorations.length * 137) % 640),
-      y: 160 + ((decorations.length * 97) % 400),
+      x: CORE_X - 420 + ((decorations.length * 167) % 840),
+      y: CORE_Y - 260 + ((decorations.length * 113) % 520),
       scale: meta.defaultScale,
       rotation: 0,
       rotSpeed: meta.defaultRotSpeed,

@@ -334,6 +334,8 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
 };
 
 interface PauseOverlayProps {
+  unspentSkillPoints?: number;
+  onOpenSkillTree?: () => void;
   onResume: () => void;
   onRestart: () => void;
   onOpenMenu: (menu: ShellMenuKind) => void;
@@ -342,6 +344,8 @@ interface PauseOverlayProps {
 }
 
 export const PauseOverlay: React.FC<PauseOverlayProps> = ({
+  unspentSkillPoints = 0,
+  onOpenSkillTree,
   onResume,
   onRestart,
   onOpenMenu,
@@ -371,6 +375,21 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
           >
             {t('pauseResume')}
           </button>
+          {onOpenSkillTree && (
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="pause-skills-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenSkillTree();
+              }}
+              className="w-full py-2 rounded-lg border border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 font-bold text-xs font-mono transition cursor-pointer"
+            >
+              {t('skillsTitle')}
+              {unspentSkillPoints > 0 ? ` (+${unspentSkillPoints} SP)` : ''}
+            </button>
+          )}
           <button
             type="button"
             tabIndex={-1}

@@ -19,9 +19,11 @@ export type {
 
 export const ARENA_WIDTH = 1280;
 export const ARENA_HEIGHT = 720;
-export const CORE_X = ARENA_WIDTH * 0.5;
-export const CORE_Y = ARENA_HEIGHT * 0.5;
-export const CORE_RADIUS = 30;
+export const WORLD_WIDTH = 3200;
+export const WORLD_HEIGHT = 1800;
+export const CORE_X = WORLD_WIDTH * 0.5;
+export const CORE_Y = WORLD_HEIGHT * 0.5;
+export const CORE_RADIUS = 40;
 
 export interface SignalNodeSoAView {
   count: number;
@@ -45,6 +47,8 @@ export interface SignalNodeSoAView {
   painted: Uint8Array;
   isElite: Uint8Array;
   isBoss: Uint8Array;
+  isSniper: Uint8Array;
+  speed: Float32Array;
 }
 
 export interface SignalShardSoAView {
@@ -111,6 +115,18 @@ export interface TurretSoAView {
   b: Float32Array;
   kind: Uint8Array; // 0 = rotary turret, 1 = coil pylon, 2 = harvester seeker, 3 = thermal sentry, 4 = orbital saw
   lockedPaint: Uint8Array;
+  recoil: Float32Array;
+  muzzleFlash: Float32Array;
+}
+
+/** Pre-allocated SoA view for Void Sniper laser sightlines tightening before discharge. */
+export interface SniperBeamView {
+  count: number;
+  x1: Float32Array;
+  y1: Float32Array;
+  x2: Float32Array;
+  y2: Float32Array;
+  chargeRatio: Float32Array;
 }
 
 /** Pre-allocated SoA view for continuous thermal beams and mortar telegraphs. */
@@ -149,6 +165,9 @@ export interface RenderVisualOptions {
 
 export interface EngineRenderFrame {
   phase: RunPhase;
+  cameraX: number;
+  cameraY: number;
+  cameraZoom: number;
   shakeX: number;
   shakeY: number;
   cursorX: number;
@@ -182,6 +201,7 @@ export interface EngineRenderFrame {
   drones: DroneFxView;
   turrets: TurretSoAView;
   beams: BeamFxView;
+  sniperBeams: SniperBeamView;
   floatingTexts: FloatingTextView;
   corruptorTethers: CorruptorTetherView;
   diveTelegraphs: DiveTelegraphView;
