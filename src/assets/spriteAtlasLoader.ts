@@ -20,9 +20,6 @@ interface CachedEntry {
 
 function resolveSlotMaxDim(slotId: AssetSlotId): SpriteMipBucket {
   if (slotId === 'arena_backdrop') return 1280;
-  if (slotId === 'breach_core' || slotId === 'boss_nullifier' || slotId === 'decor_nebula_cloud') {
-    return 512;
-  }
   if (
     slotId === 'data_shard' ||
     slotId === 'rail_dart' ||
@@ -30,28 +27,100 @@ function resolveSlotMaxDim(slotId: AssetSlotId): SpriteMipBucket {
     slotId === 'null_mine' ||
     slotId === 'escort_drone'
   ) {
-    return 128;
+    return 256;
   }
-  return 256;
+  return 512;
 }
 
-function downscaleToCanvas(src: SpriteDrawable, maxDim: number): SpriteDrawable {
+/** Applies a mild alpha-preserving 3x3 unsharp crispness pass to counter downscale softening. */
+function applySubtleUnsharp(canvas: HTMLCanvasElement, amount = 0.28): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  if (w < 8 || h < 8) return;
+  try {
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const src = imgData.data;
+    const out = new Uint8ClampedArray(src);
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const idx = (y * w + x) * 4;
+        if (src[idx + 3] < 24) continue;
+        const up = idx - w * 4;
+        const dn = idx + w * 4;
+        const lf = idx - 4;
+        const rt = idx + 4;
+        // Skip transparent silhouette boundary pixels to prevent halo ringing
+        if (
+          src[up + 3] < 180 ||
+          src[dn + 3] < 180 ||
+          src[lf + 3] < 180 ||
+          src[rt + 3] < 180
+        ) {
+          continue;
+        }
+        for (let c = 0; c < 3; c++) {
+          const blur =
+            (src[up + c] + src[dn + c] + src[lf + c] + src[rt + c]) * 0.25;
+          out[idx + c] = Math.max(
+            0,
+            Math.min(255, Math.round(src[idx + c] + (src[idx + c] - blur) * amount))
+          );
+        }
+      }
+    }
+    imgData.data.set(out);
+    ctx.putImageData(imgData, 0, 0);
+  } catch {
+    // Tainted cross-origin canvas; skip unsharp safely
+  }
+}
+
+/** Progressive 2x halving downscaler with optional crispness pass for sharp supersampled mips. */
+function downscaleToCanvas(
+  src: SpriteDrawable,
+  maxDim: number,
+  sharpenAmount = 0
+): SpriteDrawable {
   if (typeof document === 'undefined') return src;
-  const sw = src instanceof HTMLImageElement ? src.naturalWidth || src.width : src.width;
-  const sh = src instanceof HTMLImageElement ? src.naturalHeight || src.height : src.height;
-  if (sw <= maxDim && sh <= maxDim) return src;
-  const scale = maxDim / Math.max(1, sw, sh);
-  const tw = Math.max(1, Math.round(sw * scale));
-  const th = Math.max(1, Math.round(sh * scale));
-  const c = document.createElement('canvas');
-  c.width = tw;
-  c.height = th;
-  const cctx = c.getContext('2d');
-  if (!cctx) return src;
-  cctx.imageSmoothingEnabled = true;
-  cctx.imageSmoothingQuality = 'high';
-  cctx.drawImage(src, 0, 0, tw, th);
-  return c;
+  let cur: SpriteDrawable = src;
+  let cw = src instanceof HTMLImageElement ? src.naturalWidth || src.width : src.width;
+  let ch = src instanceof HTMLImageElement ? src.naturalHeight || src.height : src.height;
+  if (cw <= maxDim && ch <= maxDim) return src;
+
+  const targetScale = maxDim / Math.max(1, cw, ch);
+  const finalW = Math.max(1, Math.round(cw * targetScale));
+  const finalH = Math.max(1, Math.round(ch * targetScale));
+
+  while (cw * 0.5 > finalW && ch * 0.5 > finalH) {
+    const nw = Math.max(finalW, Math.round(cw * 0.5));
+    const nh = Math.max(finalH, Math.round(ch * 0.5));
+    const stepC = document.createElement('canvas');
+    stepC.width = nw;
+    stepC.height = nh;
+    const sctx = stepC.getContext('2d');
+    if (!sctx) break;
+    sctx.imageSmoothingEnabled = true;
+    sctx.imageSmoothingQuality = 'high';
+    sctx.drawImage(cur, 0, 0, nw, nh);
+    cur = stepC;
+    cw = nw;
+    ch = nh;
+  }
+
+  const outC = document.createElement('canvas');
+  outC.width = finalW;
+  outC.height = finalH;
+  const octx = outC.getContext('2d');
+  if (!octx) return cur;
+  octx.imageSmoothingEnabled = true;
+  octx.imageSmoothingQuality = 'high';
+  octx.drawImage(cur, 0, 0, finalW, finalH);
+  if (sharpenAmount > 0) {
+    applySubtleUnsharp(outC, sharpenAmount);
+  }
+  return outC;
 }
 
 /**
@@ -123,9 +192,9 @@ export class SpriteAtlasLoader {
           ? this.ensureTransparentBackground(scaled)
           : scaled;
         entry.drawable = processed;
-        entry.mip256 = maxDim > 256 ? downscaleToCanvas(processed, 256) : processed;
-        entry.mip128 = maxDim > 128 ? downscaleToCanvas(processed, 128) : processed;
-        entry.mip64 = maxDim > 64 ? downscaleToCanvas(processed, 64) : processed;
+        entry.mip256 = maxDim > 256 ? downscaleToCanvas(processed, 256, 0.24) : processed;
+        entry.mip128 = maxDim > 128 ? downscaleToCanvas(entry.mip256, 128, 0.28) : processed;
+        entry.mip64 = maxDim > 64 ? downscaleToCanvas(entry.mip128, 64, 0.26) : processed;
         entry.status = 'ready';
         this.notify();
       };

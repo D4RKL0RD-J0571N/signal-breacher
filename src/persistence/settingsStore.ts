@@ -50,17 +50,25 @@ export interface GameSettings {
   tutorialCompleted: boolean;
 }
 
-/** Resolves effective canvas DPR for desktop vs Android/mobile hardware without visual muddiness. */
+/** Resolves effective canvas DPR with desktop supersampling (SSAA up to 2.5x) while keeping mobile/software fast. */
 export function resolveTargetRenderDpr(
   quality: RenderQualityMode,
   isSoftwareRenderer: boolean,
   isCompactOrTouch: boolean,
-  deviceDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
+  deviceDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+  stageDisplayScale = 1
 ): number {
   if (quality === 'performance') return 0.85;
   if (isSoftwareRenderer) return 1;
-  if (quality === 'crisp') return Math.min(2, Math.max(1, deviceDpr));
-  return isCompactOrTouch ? 1 : Math.min(2, Math.max(1, deviceDpr));
+  const effectiveDisplay = Math.max(1, stageDisplayScale);
+  if (quality === 'crisp') {
+    const ssaa = isCompactOrTouch
+      ? deviceDpr
+      : Math.max(2.0, deviceDpr * effectiveDisplay * 1.35);
+    return Math.min(2.5, Math.max(1, ssaa));
+  }
+  if (isCompactOrTouch) return 1;
+  return Math.min(2.5, Math.max(1.5, deviceDpr * effectiveDisplay * 1.25));
 }
 
 export interface KeyBindings {

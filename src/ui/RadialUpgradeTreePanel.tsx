@@ -83,18 +83,18 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
       data-testid="upgrade-tree-panel"
     >
       {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 border-b border-[var(--sb-border)] bg-[var(--sb-surface)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 border-b border-slate-700/70 bg-slate-950/90">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs sm:text-sm font-bold tracking-wide text-[var(--sb-accent)] font-mono">
+          <span className="font-display text-xs sm:text-sm font-extrabold tracking-[0.14em] uppercase text-amber-400">
             {t('treeTitle')}
           </span>
           <span
-            className="px-2 py-0.5 rounded bg-[var(--sb-secondary-soft)] border border-[var(--sb-border-accent)] text-[var(--sb-accent)] font-mono text-xs font-bold tabular-nums"
+            className="sb-chamfer-sm px-2.5 py-0.5 bg-amber-500/15 border border-amber-400/55 text-amber-300 font-telemetry text-xs font-bold tabular-nums"
             data-testid="tree-wallet-shards"
           >
             {t('treeShards', { n: hud.walletShards })}
           </span>
-          <span className="text-xs font-mono text-[var(--sb-text-muted)] tabular-nums">
+          <span className="text-xs font-telemetry text-slate-400 tabular-nums">
             {hud.unlockedNodes}/20
           </span>
         </div>
@@ -424,12 +424,12 @@ export const RadialUpgradeTreePanel: React.FC<RadialUpgradeTreePanelProps> = ({
                 e.currentTarget.blur();
                 onPurchaseUpgrade(selectedNode.upgradeId);
               }}
-              className={`w-full py-2 rounded-lg font-bold text-xs transition cursor-pointer tabular-nums ${
+              className={`w-full py-2.5 sb-chamfer-sm font-display font-extrabold text-xs tracking-[0.12em] uppercase transition cursor-pointer tabular-nums ${
                 selectedMaxed
-                  ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 cursor-default'
+                  ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 cursor-default'
                   : selectedCanBuy
-                  ? 'bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] text-[var(--sb-accent-contrast)]'
-                  : 'bg-[var(--sb-elevated)] border border-[var(--sb-border)] text-[var(--sb-text-muted)] cursor-not-allowed'
+                    ? 'sb-btn-primary'
+                    : 'bg-slate-900 border border-slate-700 text-slate-500 cursor-not-allowed'
               }`}
             >
               {selectedMaxed

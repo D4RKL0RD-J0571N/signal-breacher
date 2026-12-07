@@ -70,6 +70,10 @@ test('fitAspect16By9 locks stage strictly to 16:9 within any container', () => {
   assert.equal(resolveTargetRenderDpr('auto', false, true, 3), 1.0);
   assert.equal(resolveTargetRenderDpr('auto', true, false, 2), 1.0);
   assert.equal(resolveTargetRenderDpr('crisp', false, true, 2), 2.0);
+  // Desktop hardware GPU supersampling (SSAA) prevents 720p stretching on 1080p/1440p monitors
+  assert.ok(resolveTargetRenderDpr('auto', false, false, 1, 1.5) >= 1.5);
+  assert.ok(resolveTargetRenderDpr('crisp', false, false, 1, 1.5) >= 2.0);
+  assert.ok(resolveTargetRenderDpr('crisp', false, false, 2, 2.0) <= 2.5);
 });
 
 test('RunCustomizationConfig sanitizes, persists, and resolves deterministic custom seeds', () => {

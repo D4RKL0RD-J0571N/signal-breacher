@@ -16,7 +16,11 @@ import {
   CAMERA_MIN_ZOOM,
   createDefaultCameraState,
   isWorldPointInView,
+  panCameraByWorldDelta,
+  recenterCameraOnCore,
   screenToWorld,
+  setCameraAnchor,
+  setCameraPanInput,
   setTargetZoom,
   stepCamera,
   worldToScreen,
@@ -327,6 +331,25 @@ test('Deep Void CameraController zoom clamps, screen<->world round-trip & frustu
   assert.ok(Math.abs(backScreen.y - 210) < 1e-3);
   assert.equal(isWorldPointInView(cam, cam.x, cam.y, 0), true);
   assert.equal(isWorldPointInView(cam, 0, 0, 0), false);
+
+  // Free Deep Void panning past AEGIS-9 Base (WASD + Right-Drag + Radar Click + Recenter)
+  setTargetZoom(cam, 1.0);
+  setCameraPanInput(cam, 1, 0);
+  for (let i = 0; i < 40; i++) stepCamera(cam, 0, 0, 0.05, false);
+  assert.ok(cam.x > CORE_X + 600, 'WASD pan explores far east of AEGIS-9 past old 320px lock');
+  setCameraPanInput(cam, 0, 0);
+
+  panCameraByWorldDelta(cam, -1200, 420);
+  for (let i = 0; i < 40; i++) stepCamera(cam, 0, 0, 0.05, false);
+  assert.ok(cam.y > CORE_Y + 250, 'Right-click drag pan reaches southern sectors');
+
+  setCameraAnchor(cam, 120, 120);
+  for (let i = 0; i < 40; i++) stepCamera(cam, 0, 0, 0.05, false);
+  assert.ok(cam.x < CORE_X - 500 && cam.y < CORE_Y - 250, 'Radar click navigates to outer northwest');
+
+  recenterCameraOnCore(cam);
+  for (let i = 0; i < 50; i++) stepCamera(cam, 0, 0, 0.05, false);
+  assert.ok(Math.abs(cam.x - CORE_X) < 12 && Math.abs(cam.y - CORE_Y) < 12, 'C/Home recenters cleanly on Core');
 });
 
 test('28-Node Tactical Skill Tree DAG, bonuses, and 4-language EN/ES/FR/DE parity', () => {

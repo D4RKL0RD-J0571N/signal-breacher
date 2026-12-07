@@ -187,7 +187,7 @@ export class WebGL2InstancedSignalRenderer {
   static tryCreate(canvas: HTMLCanvasElement): WebGL2InstancedSignalRenderer | null {
     const gl = canvas.getContext('webgl2', {
       alpha: true,
-      antialias: false,
+      antialias: true,
       depth: false,
       stencil: false,
       powerPreference: 'high-performance',
@@ -203,7 +203,7 @@ export class WebGL2InstancedSignalRenderer {
       if (/SwiftShader|llvmpipe|Software/i.test(rendererStr)) isSoftware = true;
     }
 
-    const dpr = isSoftware ? 1 : Math.min(2, window.devicePixelRatio || 1);
+    const dpr = isSoftware ? 1 : Math.min(2.5, Math.max(1.5, window.devicePixelRatio || 1));
     try {
       const instance = new WebGL2InstancedSignalRenderer(gl, isSoftware, dpr);
       instance.syncCanvasBackingSize(canvas);
@@ -215,7 +215,7 @@ export class WebGL2InstancedSignalRenderer {
 
   setDpr(nextDpr: number): void {
     if (this.isSoftwareRenderer) return;
-    this.effectiveDpr = Math.max(0.75, Math.min(2, nextDpr));
+    this.effectiveDpr = Math.max(0.75, Math.min(2.5, nextDpr));
   }
 
   syncCanvasBackingSize(canvas: HTMLCanvasElement): void {

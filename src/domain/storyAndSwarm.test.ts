@@ -143,3 +143,62 @@ test('Enemy Void Plasma Bolts damage Core when unchallenged and are intercepted 
   assert.equal(eSave.getCoreIntegrity(), saveStartHp);
   assert.ok(eSave.getHudSnapshot().peakComboThisRun >= 1);
 });
+
+test('Sector 1 Galaga/Astro-Avenger armada holds formation and fires active plasma volleys without instant Core rush', () => {
+  const engine = new SignalBreacherEngine(9091);
+  engine.startRun('op_conductor', false, { suppressStoryBeat: true });
+  // Park cursor away from enemies so armada completes entry & fires naturally
+  engine.setCursor(120, 120);
+
+  let sawSector1EnemyBolts = false;
+  let coreUntouchedAt5Sec = false;
+  const startHp = engine.getCoreIntegrity();
+
+  for (let i = 0; i < 160; i++) {
+    engine.step(0.05);
+    const frame = engine.getRenderFrame();
+    if (i === 100) {
+      // At t=5.0s, armada should still be holding battle lines instead of instantly ramming Core
+      coreUntouchedAt5Sec = engine.getCoreIntegrity() >= startHp - 9;
+    }
+    for (let p = 0; p < frame.projectiles.count; p++) {
+      if (frame.projectiles.ptype[p] === 3) {
+        sawSector1EnemyBolts = true;
+      }
+    }
+  }
+
+  assert.equal(
+    sawSector1EnemyBolts,
+    true,
+    'Sector 1 armada enemies actively fire readable Void Plasma Bolts'
+  );
+  assert.equal(
+    coreUntouchedAt5Sec,
+    true,
+    'Opening armada holds formation and strafes instead of mass-ramming Core immediately'
+  );
+});
+
+test('Void Sniper patrols fair engageable orbital lanes (never trapped off-map beyond 820px)', () => {
+  const engine = new SignalBreacherEngine(7722);
+  engine.startRun('op_salvager', false, { suppressStoryBeat: true });
+  engine.setCursor(120, 120);
+  engine.spawnVoidSniper(CORE_X + 760, CORE_Y);
+
+  for (let i = 0; i < 120; i++) {
+    engine.step(0.05);
+  }
+  const frame = engine.getRenderFrame();
+  let foundSniper = false;
+  for (let i = 0; i < frame.nodes.count; i++) {
+    if (frame.nodes.isSniper[i] && !frame.nodes.dissolving[i]) {
+      foundSniper = true;
+      const dist = Math.hypot(frame.nodes.x[i] - CORE_X, frame.nodes.y[i] - CORE_Y);
+      assert.ok(dist <= 780, `Void Sniper stays inside fair orbital lane (got ${dist.toFixed(0)}px)`);
+      assert.ok(frame.nodes.x[i] >= 200 && frame.nodes.x[i] <= WORLD_WIDTH - 200);
+      assert.ok(frame.nodes.y[i] >= 160 && frame.nodes.y[i] <= WORLD_HEIGHT - 160);
+    }
+  }
+  assert.equal(foundSniper, true);
+});

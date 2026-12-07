@@ -75,6 +75,24 @@ import { applyThemeToDocument, getThemeDefinition } from '../themes/themeRegistr
 import { RadialUpgradeTreePanel } from './RadialUpgradeTreePanel';
 import { FusionLabModal, LevelChoiceModal } from './RunChoiceAndFusionOverlays';
 import { StoryBeatOverlay } from './StoryBeatOverlay';
+import {
+  IconCrosshair,
+  IconDrawer,
+  IconExtract,
+  IconFullscreen,
+  IconFusion,
+  IconOverclock,
+  IconPause,
+  IconRadar,
+  IconShard,
+  IconShieldCore,
+  IconSkillTree,
+  IconStudio,
+  IconTheater,
+  IconVolumeOff,
+  IconVolumeOn,
+} from './TacticalIcons';
+import { TacticalRadarMinimap } from './TacticalRadarMinimap';
 import { TacticalSkillTreeModal } from './TacticalSkillTreeModal';
 import { TouchHudControls } from './TouchHudControls';
 import { TutorialOverlay } from './TutorialOverlay';
@@ -128,10 +146,19 @@ export const SignalBreacherApp: React.FC = () => {
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [activeMenu, setActiveMenu] = useState<ShellMenuKind | null>(null);
   const [studioOpen, setStudioOpen] = useState(false);
+  const [toolsDrawerOpen, setToolsDrawerOpen] = useState(false);
+  const [radarVisibleOnCompact, setRadarVisibleOnCompact] = useState(false);
   const [manualOstTrackId, setManualOstTrackId] = useState<OstTrackId | null>(null);
   const [manualOstPaused, setManualOstPaused] = useState(false);
   const [hasTouchDevice, setHasTouchDevice] = useState(false);
   const touchCtrlRef = useRef<TouchControlController>(new TouchControlController());
+  const panKeysRef = useRef<Set<string>>(new Set());
+  const dragPanRef = useRef<{ active: boolean; pointerId: number; lastX: number; lastY: number }>({
+    active: false,
+    pointerId: -1,
+    lastX: 0,
+    lastY: 0,
+  });
   const [placingDecorationKind, setPlacingDecorationKind] = useState<DecorationKind | null>(null);
   const [decorations, setDecorations] = useState<DecorationProp[]>(() => loadDecorations());
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -307,7 +334,9 @@ export const SignalBreacherApp: React.FC = () => {
     const nextDpr = resolveTargetRenderDpr(
       settings.renderQuality,
       webglRef.current?.isSoftwareRenderer ?? false,
-      compactOrTouch
+      compactOrTouch,
+      window.devicePixelRatio || 1,
+      stageSize.width / ARENA_WIDTH
     );
     webglRef.current?.setDpr(nextDpr);
     overlayRendererRef.current?.setDpr(nextDpr);
@@ -317,7 +346,7 @@ export const SignalBreacherApp: React.FC = () => {
     musicRef.current?.setStyle(settings.musicStyle);
     applyThemeToDocument(getThemeDefinition(settings.themeId));
     persistSaveProfile(buildCurrentProfile());
-  }, [settings, keyBindings, buildCurrentProfile]);
+  }, [settings, keyBindings, buildCurrentProfile, stageSize.width]);
 
   // Strict 16:9 aspect-lock container sizing + coarse touch detection
   useEffect(() => {
@@ -414,6 +443,9 @@ export const SignalBreacherApp: React.FC = () => {
 
   useEffect(() => {
     const onBlur = () => {
+      panKeysRef.current.clear();
+      dragPanRef.current.active = false;
+      engineRef.current.setCameraPanInput(0, 0);
       if (
         settingsRef.current.autoPauseOnBlur &&
         engineRef.current.getPhase() === RunPhase.ActiveRun
@@ -453,7 +485,9 @@ export const SignalBreacherApp: React.FC = () => {
     const targetDpr = resolveTargetRenderDpr(
       settingsRef.current.renderQuality,
       webgl?.isSoftwareRenderer ?? false,
-      compactOrTouch
+      compactOrTouch,
+      window.devicePixelRatio || 1,
+      (stageRef.current?.clientWidth || ARENA_WIDTH) / ARENA_WIDTH
     );
     webgl?.setDpr(targetDpr);
     if (webgl) webgl.syncCanvasBackingSize(glCanvas);
@@ -641,6 +675,7 @@ export const SignalBreacherApp: React.FC = () => {
     setSkillTreeOpen(false);
     setActiveMenu(null);
     setStudioOpen(false);
+    setToolsDrawerOpen(false);
     setCustomizerOpen(false);
     setPlacingDecorationKind(null);
     engineRef.current.setStoryBeatsEnabled(!settingsRef.current.skipStoryBeats);
@@ -726,8 +761,29 @@ export const SignalBreacherApp: React.FC = () => {
     [syncAchievementsAndSave]
   );
 
-  // Keyboard shortcuts
+  // Keyboard shortcuts + WASD/Arrow Free Deep Void Camera Pan + C/Home Recenter
   useEffect(() => {
+    const syncPanAxes = () => {
+      const held = panKeysRef.current;
+      const dx =
+        (held.has('KeyD') || held.has('ArrowRight') ? 1 : 0) -
+        (held.has('KeyA') || held.has('ArrowLeft') ? 1 : 0);
+      const dy =
+        (held.has('KeyS') || held.has('ArrowDown') ? 1 : 0) -
+        (held.has('KeyW') || held.has('ArrowUp') ? 1 : 0);
+      engineRef.current.setCameraPanInput(dx, dy);
+    };
+
+    const isPanCode = (code: string) =>
+      code === 'KeyW' ||
+      code === 'KeyA' ||
+      code === 'KeyS' ||
+      code === 'KeyD' ||
+      code === 'ArrowUp' ||
+      code === 'ArrowDown' ||
+      code === 'ArrowLeft' ||
+      code === 'ArrowRight';
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (tutorialOpenRef.current) {
         if (e.code === 'Escape') {
@@ -823,13 +879,27 @@ export const SignalBreacherApp: React.FC = () => {
           }
         }
 
+        if (!isPausedRef.current && !pending && isPanCode(e.code)) {
+          e.preventDefault();
+          panKeysRef.current.add(e.code);
+          syncPanAxes();
+          return;
+        }
+        if (!isPausedRef.current && !pending && (e.code === 'KeyC' || e.code === 'Home')) {
+          e.preventDefault();
+          engineRef.current.recenterCamera();
+          return;
+        }
+
         if (e.code === 'KeyK' && !isPausedRef.current && !pending) {
           e.preventDefault();
+          setToolsDrawerOpen(false);
           setSkillTreeOpen(true);
           return;
         }
         if (e.code === keys.pause || e.code === 'Escape') {
           e.preventDefault();
+          setToolsDrawerOpen(false);
           setIsPaused((p) => !p);
           return;
         }
@@ -854,6 +924,9 @@ export const SignalBreacherApp: React.FC = () => {
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
+      if (panKeysRef.current.delete(e.code)) {
+        syncPanAxes();
+      }
       if (e.code === keyBindingsRef.current.overclock) {
         engineRef.current.setOverclockHoldActive(touchCtrlRef.current.isOverclockHeld());
       }
@@ -916,6 +989,21 @@ export const SignalBreacherApp: React.FC = () => {
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragPanRef.current.active && dragPanRef.current.pointerId === e.pointerId) {
+      const stage = stageRef.current;
+      if (stage) {
+        const rect = stage.getBoundingClientRect();
+        const scaleX = ARENA_WIDTH / Math.max(1, rect.width);
+        const scaleY = ARENA_HEIGHT / Math.max(1, rect.height);
+        const dxArena = (e.clientX - dragPanRef.current.lastX) * scaleX;
+        const dyArena = (e.clientY - dragPanRef.current.lastY) * scaleY;
+        dragPanRef.current.lastX = e.clientX;
+        dragPanRef.current.lastY = e.clientY;
+        engineRef.current.panCameraByScreenDelta(dxArena, dyArena);
+      }
+      return;
+    }
+
     const moveRes = touchCtrlRef.current.handleStagePointerMove(
       e.pointerId,
       e.pointerType,
@@ -933,7 +1021,30 @@ export const SignalBreacherApp: React.FC = () => {
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     audioRef.current?.unlock();
     musicRef.current?.unlock();
-    if ((e.target as HTMLElement | null)?.closest('button, a, input, select, textarea, label')) {
+    if ((e.target as HTMLElement | null)?.closest('button, a, input, select, textarea, label, [data-hud-interactive="true"]')) {
+      return;
+    }
+    if (toolsDrawerOpen) setToolsDrawerOpen(false);
+
+    // Right-click or Middle-click drag pans the Deep Void camera freely
+    if (
+      e.pointerType === 'mouse' &&
+      (e.button === 1 || e.button === 2) &&
+      engineRef.current.getPhase() === RunPhase.ActiveRun &&
+      !isPaused
+    ) {
+      e.preventDefault();
+      dragPanRef.current = {
+        active: true,
+        pointerId: e.pointerId,
+        lastX: e.clientX,
+        lastY: e.clientY,
+      };
+      try {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore capture unsupported
+      }
       return;
     }
 
@@ -999,6 +1110,15 @@ export const SignalBreacherApp: React.FC = () => {
   };
 
   const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragPanRef.current.active && dragPanRef.current.pointerId === e.pointerId) {
+      dragPanRef.current.active = false;
+      try {
+        e.currentTarget.releasePointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore
+      }
+      return;
+    }
     touchCtrlRef.current.handleStagePointerEnd(e.pointerId, e.pointerType);
     if (e.pointerType !== 'mouse') {
       try {
@@ -1128,6 +1248,9 @@ export const SignalBreacherApp: React.FC = () => {
 
   useEffect(() => {
     if (!arenaInteractive) {
+      panKeysRef.current.clear();
+      dragPanRef.current.active = false;
+      engineRef.current.setCameraPanInput(0, 0);
       touchCtrlRef.current.reset();
       engineRef.current.setOverclockHoldActive(false);
     }
@@ -1164,136 +1287,225 @@ export const SignalBreacherApp: React.FC = () => {
           className="absolute inset-0 w-full h-full block pointer-events-none"
         />
 
-        {/* Peripheral 3-Column Symmetric HUD (ActiveRun) */}
+        {/* Hard-Sci-Fi Orbital Command HUD (ActiveRun) */}
         {hud.phase === RunPhase.ActiveRun && (
           <>
-            <div className="absolute inset-x-0 top-0 z-20 pointer-events-none px-2.5 sm:px-3 pt-1.5 sm:pt-2">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-1.5 sm:gap-2">
-                {/* Left Cluster: Stage + Level/XP + FPS */}
-                <div className="min-w-0 flex flex-wrap items-center gap-1.5 text-xs font-mono">
-                  <div
-                    data-testid="hud-stage-badge"
-                    className="px-2 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/92 text-[var(--sb-text)] tabular-nums"
-                  >
-                    S{hud.stageNumber}
-                    {hud.gameMode === 'free_roam' ? '∞' : '/6'} · L{hud.runLevel}
-                  </div>
-                  {hud.companion && !compactHud && (
-                    <div
-                      data-testid="hud-companion-badge"
-                      className="px-1.5 py-0.5 rounded border border-[var(--sb-secondary)]/45 bg-[var(--sb-surface)]/92 text-[var(--sb-secondary)] tabular-nums"
-                    >
-                      AT·L{hud.companion.level}
+            <div className="absolute inset-x-0 top-0 z-20 pointer-events-none px-2.5 sm:px-3.5 pt-2">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2">
+                {/* Top-Left Telemetry Wing: Sector, Level & XP Conduit */}
+                <div className="min-w-0 flex items-start gap-2">
+                  <div className="sb-plate sb-chamfer px-2.5 sm:px-3 py-1.5 flex flex-col gap-1 min-w-[148px] sm:min-w-[196px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <div
+                        data-testid="hud-stage-badge"
+                        className="font-display text-[11px] sm:text-xs font-bold tracking-[0.12em] text-slate-100 uppercase tabular-nums flex items-center gap-1.5"
+                      >
+                        <span className="text-amber-400">
+                          S{String(hud.stageNumber).padStart(2, '0')}
+                          {hud.gameMode === 'free_roam' ? '∞' : '/06'}
+                        </span>
+                        <span className="text-slate-500">·</span>
+                        <span>LVL {hud.runLevel}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {hud.companion && !compactHud && (
+                          <span
+                            data-testid="hud-companion-badge"
+                            className="font-telemetry text-[10px] text-sky-300 tracking-wide"
+                          >
+                            MK.{hud.companion.level}
+                          </span>
+                        )}
+                        {hud.combo > 1 && (
+                          <span className="px-1.5 py-0.2 bg-purple-500/25 border border-purple-400/55 text-purple-200 font-display text-[10px] font-bold tracking-wider tabular-nums">
+                            {hud.combo}×
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  )}
-                  <div className="w-16 sm:w-24 h-2.5 rounded-full bg-[var(--sb-surface-alt)] border border-[var(--sb-border)] overflow-hidden">
-                    <div
-                      className="h-full bg-[var(--sb-accent)] transition-all duration-100"
-                      style={{
-                        width: `${Math.min(100, Math.round((hud.runXp / Math.max(1, hud.xpToNext)) * 100))}%`,
-                      }}
-                    />
-                  </div>
-                  {/* Compact Deep Void Zoom Control (- / 1x / +) */}
-                  <div
-                    data-testid="hud-zoom-controls"
-                    className="pointer-events-auto flex items-center rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/92 text-[11px] font-mono overflow-hidden"
-                    onPointerDown={(e) => e.stopPropagation()}
-                  >
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      data-testid="hud-zoom-out"
-                      title="Zoom Out"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        e.currentTarget.blur();
-                        engineRef.current.adjustCameraZoom(-0.2);
-                        setHud(engineRef.current.getHudSnapshot());
-                      }}
-                      className="px-1.5 py-0.5 text-[var(--sb-text-secondary)] hover:text-[var(--sb-accent)] cursor-pointer"
-                    >
-                      −
-                    </button>
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      data-testid="hud-zoom-reset"
-                      title="Reset Zoom"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        e.currentTarget.blur();
-                        engineRef.current.setCameraZoom(CAMERA_DEFAULT_ZOOM);
-                        setHud(engineRef.current.getHudSnapshot());
-                      }}
-                      className="px-1 py-0.5 text-[var(--sb-accent)] font-bold tabular-nums cursor-pointer"
-                    >
-                      {hud.cameraZoom.toFixed(1)}x
-                    </button>
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      data-testid="hud-zoom-in"
-                      title="Zoom In"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        e.currentTarget.blur();
-                        engineRef.current.adjustCameraZoom(0.2);
-                        setHud(engineRef.current.getHudSnapshot());
-                      }}
-                      className="px-1.5 py-0.5 text-[var(--sb-text-secondary)] hover:text-[var(--sb-accent)] cursor-pointer"
-                    >
-                      +
-                    </button>
-                  </div>
-                  {hud.combo > 1 && (
-                    <div className="px-1.5 py-0.5 rounded border border-purple-400/50 bg-purple-500/15 text-purple-300 font-bold tabular-nums">
-                      {hud.combo}x
+
+                    {/* XP Conduit Bar */}
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-display text-[9px] font-bold tracking-[0.14em] text-slate-400">
+                        XP
+                      </span>
+                      <div className="flex-1 h-1.5 bg-slate-950/90 border border-slate-700/60 overflow-hidden">
+                        <div
+                          className="h-full bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-200 transition-all duration-150"
+                          style={{
+                            width: `${Math.min(100, Math.round((hud.runXp / Math.max(1, hud.xpToNext)) * 100))}%`,
+                          }}
+                        />
+                      </div>
+                      <span className="font-telemetry text-[9px] text-slate-400 tabular-nums">
+                        {Math.min(100, Math.round((hud.runXp / Math.max(1, hud.xpToNext)) * 100))}%
+                      </span>
                     </div>
-                  )}
+                  </div>
+
                   {settings.showFpsCounter && !compactHud && (
-                    <div className="px-1.5 py-0.5 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/92 text-emerald-300 tabular-nums">
+                    <div className="sb-plate sb-chamfer-sm px-2 py-1 text-[10px] font-telemetry text-emerald-300 tabular-nums">
                       {fpsDisplay} FPS
                     </div>
                   )}
                 </div>
 
-                {/* Center Column: Breach Core Integrity + Stage/Boss Timer anchored at X = 50% */}
+                {/* Top-Center Hero Bridge: AEGIS-9 Citadel Core Hull Integrity + Sector Clock (Google Flow Metallic HUD Plate) */}
                 <div className="flex flex-col items-center">
                   <div
                     data-testid="breach-timer"
-                    className={`px-2.5 sm:px-3.5 py-1 rounded-md border font-mono text-xs sm:text-sm font-extrabold tracking-wider tabular-nums ${
-                      coreCritical
-                        ? 'border-rose-500/80 bg-rose-950/85 text-rose-300'
-                        : 'border-[var(--sb-accent)]/50 bg-[var(--sb-surface)]/92 text-[var(--sb-accent)]'
+                    className={`relative px-6 sm:px-8 py-2.5 sm:py-3 flex items-center gap-3 sm:gap-4 drop-shadow-[0_8px_20px_rgba(0,0,0,0.72)] ${
+                      coreCritical ? 'brightness-110' : ''
                     }`}
                   >
-                    {tr('hudCore')} {hud.coreIntegrity}/{hud.maxCoreIntegrity} ·{' '}
-                    <span className="text-[var(--sb-text)]">
-                      {hud.bossActive
-                        ? `${tr('hudBoss')} ${hud.bossHp}`
-                        : `${hud.stageTimeRemainingSec.toFixed(0)}s`}
-                    </span>
-                  </div>
-                  {hud.bossActive && (
-                    <div className="w-32 sm:w-44 h-1.5 mt-1 rounded-full bg-[var(--sb-surface-alt)] border border-rose-500/40 overflow-hidden">
-                      <div
-                        className="h-full bg-rose-500"
-                        style={{
-                          width: `${Math.min(100, Math.round((hud.bossHp / Math.max(1, hud.bossMaxHp)) * 100))}%`,
-                        }}
+                    <img
+                      src="./assets/ui/ui_hud_plate.png"
+                      alt=""
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 w-full h-full object-fill select-none"
+                    />
+                    {coreCritical && (
+                      <div className="pointer-events-none absolute inset-1 border border-rose-500/80 bg-rose-950/35 animate-pulse" />
+                    )}
+                    <div className="relative z-10 flex items-center gap-2">
+                      <IconShieldCore
+                        size={17}
+                        className={coreCritical ? 'text-rose-400 animate-pulse' : 'text-amber-400'}
                       />
+                      <div className="flex flex-col">
+                        <div className="flex items-baseline justify-between gap-2 leading-none mb-1">
+                          <span className="font-display text-[9px] font-bold tracking-[0.16em] text-slate-300 uppercase">
+                            {tr('hudCore')}
+                          </span>
+                          <span
+                            className={`font-telemetry text-xs font-bold tabular-nums ${
+                              coreCritical ? 'text-rose-300' : 'text-slate-100'
+                            }`}
+                          >
+                            {hud.coreIntegrity}
+                            <span className="text-slate-400 font-normal">/{hud.maxCoreIntegrity}</span>
+                          </span>
+                        </div>
+                        {/* 10-Segment Aerospace Hull Integrity Gauge */}
+                        <div className="flex items-center gap-[2px]">
+                          {Array.from({ length: 10 }).map((_, segIdx) => {
+                            const ratio = hud.coreIntegrity / Math.max(1, hud.maxCoreIntegrity);
+                            const lit = ratio >= (segIdx + 0.35) / 10;
+                            return (
+                              <span
+                                key={segIdx}
+                                className={`h-1.5 w-2.5 sm:w-3 transition-colors duration-150 ${
+                                  lit
+                                    ? coreCritical
+                                      ? 'bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.8)]'
+                                      : 'bg-gradient-to-t from-amber-500 to-amber-300'
+                                    : 'bg-slate-800/85'
+                                }`}
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="relative z-10 h-6 w-px bg-slate-600/70" />
+
+                    <div className="relative z-10 flex flex-col items-end leading-none">
+                      <span className="font-display text-[9px] tracking-[0.16em] text-slate-400 uppercase mb-0.5">
+                        {hud.bossActive ? tr('hudBoss') : 'TIMER'}
+                      </span>
+                      <span
+                        className={`font-display text-sm sm:text-base font-extrabold tracking-wider tabular-nums ${
+                          hud.bossActive ? 'text-rose-400' : 'text-sky-300'
+                        }`}
+                      >
+                        {hud.bossActive
+                          ? `${hud.bossHp}`
+                          : `${String(Math.floor(hud.stageTimeRemainingSec / 60)).padStart(2, '0')}:${String(
+                              Math.max(0, Math.floor(hud.stageTimeRemainingSec % 60))
+                            ).padStart(2, '0')}`}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Winged Google Flow Sovereign Boss Integrity Crown */}
+                  {hud.bossActive && (
+                    <div
+                      data-testid="hud-boss-bar"
+                      className="relative mt-0.5 w-[280px] sm:w-[376px] h-[62px] sm:h-[82px] drop-shadow-[0_10px_24px_rgba(0,0,0,0.8)]"
+                    >
+                      <img
+                        src="./assets/ui/ui_boss_bar_frame.png"
+                        alt=""
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 w-full h-full object-contain select-none"
+                      />
+                      <div className="absolute left-[26%] right-[26%] top-[38%] bottom-[38%] bg-slate-950/85 overflow-hidden border border-rose-500/40">
+                        <div
+                          className="h-full bg-gradient-to-r from-rose-600 via-rose-500 to-amber-400 shadow-[0_0_12px_rgba(244,63,94,0.85)] transition-all duration-150"
+                          style={{
+                            width: `${Math.min(100, Math.round((hud.bossHp / Math.max(1, hud.bossMaxHp)) * 100))}%`,
+                          }}
+                        />
+                        <div className="absolute inset-0 flex items-center justify-center font-display text-[9px] sm:text-[10px] font-extrabold tracking-[0.18em] text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] uppercase tabular-nums">
+                          SOVEREIGN · {hud.bossHp}
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>
 
-                {/* Right Cluster: Shards, Extract, Fusion, Overclock & Controls */}
-                <div className="min-w-0 flex flex-wrap items-center justify-end gap-1 text-xs font-mono pointer-events-auto">
-                  <div className="px-2 py-1 rounded border border-[var(--sb-accent)]/40 bg-[var(--sb-surface)]/92 text-[var(--sb-accent)] font-bold tabular-nums pointer-events-none">
-                    {hud.bankedShardsThisRun}B{' '}
-                    <span className="text-[var(--sb-text-muted)] font-normal">(+{hud.atRiskShardsThisRun}R)</span>
+                {/* Top-Right Command Wing: Shards, Skills, Overclock Reactor & Sleek Icon Tools */}
+                <div
+                  data-hud-interactive="true"
+                  className="min-w-0 flex items-center justify-end gap-1.5 pointer-events-auto relative"
+                >
+                  {/* Data Shards Telemetry */}
+                  <div
+                    title={`Banked: ${hud.bankedShardsThisRun} | At Risk: +${hud.atRiskShardsThisRun}`}
+                    className="sb-plate sb-chamfer-sm px-2.5 py-1.5 flex items-center gap-1.5 font-telemetry text-xs pointer-events-none"
+                  >
+                    <IconShard size={13} className="text-amber-400 shrink-0" />
+                    <span className="text-amber-300 font-bold tabular-nums">
+                      {hud.bankedShardsThisRun}
+                    </span>
+                    {hud.atRiskShardsThisRun > 0 && (
+                      <span className="text-[10px] text-amber-200/75 tabular-nums">
+                        +{hud.atRiskShardsThisRun}
+                      </span>
+                    )}
                   </div>
 
+                  {/* Tactical Skills Trigger */}
+                  {(hud.unspentSkillPoints > 0 || !compactHud) && (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      data-testid="hud-skills-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        e.currentTarget.blur();
+                        setToolsDrawerOpen(false);
+                        setSkillTreeOpen(true);
+                      }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className={`sb-chamfer-sm px-2.5 py-1.5 inline-flex items-center gap-1.5 font-display text-[11px] font-bold tracking-[0.1em] uppercase cursor-pointer tabular-nums transition ${
+                        hud.unspentSkillPoints > 0
+                          ? 'sb-btn-primary sb-pulse-alert'
+                          : 'sb-btn-tactical'
+                      }`}
+                    >
+                      <IconSkillTree size={14} />
+                      <span>{tr('hudSkills')}</span>
+                      {hud.unspentSkillPoints > 0 && (
+                        <span className="px-1 bg-slate-950/85 text-amber-300 font-telemetry text-[10px]">
+                          +{hud.unspentSkillPoints}
+                        </span>
+                      )}
+                    </button>
+                  )}
+
+                  {/* Conditional High-Priority Extract & Fusion Alerts */}
                   {hud.extractionWindowSec > 0 && (
                     <button
                       type="button"
@@ -1307,31 +1519,12 @@ export const SignalBreacherApp: React.FC = () => {
                         syncAchievementsAndSave();
                       }}
                       onPointerDown={(e) => e.stopPropagation()}
-                      className="px-2 py-1 rounded border border-emerald-400 bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-200 font-bold cursor-pointer tabular-nums"
+                      className="sb-chamfer-sm px-2.5 py-1.5 inline-flex items-center gap-1 border border-emerald-400/75 bg-emerald-500/22 hover:bg-emerald-500/35 text-emerald-200 font-display text-[11px] font-bold tracking-wider uppercase cursor-pointer tabular-nums"
                     >
-                      {tr('hudExtract')} ({hud.extractionWindowSec.toFixed(0)}s)
-                    </button>
-                  )}
-
-                  {(hud.unspentSkillPoints > 0 || !compactHud) && (
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      data-testid="hud-skills-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        e.currentTarget.blur();
-                        setSkillTreeOpen(true);
-                      }}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      className={`px-2 py-1 rounded border font-bold cursor-pointer tabular-nums ${
-                        hud.unspentSkillPoints > 0
-                          ? 'border-amber-400 bg-amber-500/25 hover:bg-amber-500/40 text-amber-100 animate-pulse'
-                          : 'border-[var(--sb-border)] bg-[var(--sb-surface)]/92 hover:border-[var(--sb-accent)] text-[var(--sb-text-secondary)]'
-                      }`}
-                    >
-                      {tr('hudSkills')}
-                      {hud.unspentSkillPoints > 0 ? ` +${hud.unspentSkillPoints}` : ''}
+                      <IconExtract size={13} />
+                      <span>
+                        {tr('hudExtract')} {hud.extractionWindowSec.toFixed(0)}s
+                      </span>
                     </button>
                   )}
 
@@ -1343,71 +1536,223 @@ export const SignalBreacherApp: React.FC = () => {
                       onClick={(e) => {
                         e.stopPropagation();
                         e.currentTarget.blur();
+                        setToolsDrawerOpen(false);
                         setFusionLabOpen(true);
                       }}
                       onPointerDown={(e) => e.stopPropagation()}
-                      className="px-2 py-1 rounded border border-purple-400/60 bg-purple-500/20 hover:bg-purple-500/35 text-purple-200 font-bold cursor-pointer"
+                      className="sb-chamfer-sm px-2.5 py-1.5 inline-flex items-center gap-1 border border-purple-400/70 bg-purple-500/20 hover:bg-purple-500/35 text-purple-200 font-display text-[11px] font-bold tracking-wider uppercase cursor-pointer"
                     >
-                      {tr('hudFuse')}
+                      <IconFusion size={13} />
+                      <span>{tr('hudFuse')}</span>
                     </button>
                   )}
 
-                  {!showTouchPad && (
+                  {/* Overclock Reactor Gauge (Desktop) */}
+                  {!showTouchPad && !compactHud && (
                     <div
-                      className={`px-2 py-1 rounded border tabular-nums pointer-events-none ${
-                        hud.overclockReadyRatio >= 0.999
-                          ? 'border-[var(--sb-accent)]/60 bg-[var(--sb-accent-soft)] text-[var(--sb-accent)] font-bold'
-                          : 'border-[var(--sb-border)] bg-[var(--sb-surface)]/92 text-[var(--sb-text-muted)]'
+                      className={`sb-plate sb-chamfer-sm px-2.5 py-1 flex flex-col justify-center min-w-[92px] pointer-events-none ${
+                        hud.overclockReadyRatio >= 0.999 ? 'sb-plate-accent' : ''
                       }`}
                     >
-                      {hud.overclockReadyRatio >= 0.999
-                        ? tr('hudOcReady')
-                        : `OC ${hud.overclockCooldownRemaining.toFixed(1)}s`}
+                      <div className="flex items-center justify-between gap-1 text-[10px] font-display font-bold tracking-[0.1em] uppercase">
+                        <span
+                          className={`inline-flex items-center gap-1 ${
+                            hud.overclockReadyRatio >= 0.999 ? 'text-amber-300' : 'text-slate-400'
+                          }`}
+                        >
+                          <IconOverclock size={11} />
+                          {hud.overclockReadyRatio >= 0.999
+                            ? 'OC READY'
+                            : `${hud.overclockCooldownRemaining.toFixed(1)}s`}
+                        </span>
+                      </div>
+                      <div className="w-full h-1 mt-1 bg-slate-950/90 overflow-hidden">
+                        <div
+                          className={`h-full transition-all duration-100 ${
+                            hud.overclockReadyRatio >= 0.999
+                              ? 'bg-gradient-to-r from-amber-400 to-yellow-200'
+                              : 'bg-sky-400/75'
+                          }`}
+                          style={{ width: `${Math.round(hud.overclockReadyRatio * 100)}%` }}
+                        />
+                      </div>
                     </div>
                   )}
 
+                  {/* Clean Aerospace Icon Controls (Mute, Command Drawer, Pause) */}
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    title={settings.muted ? 'Unmute Audio' : 'Mute Audio'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      e.currentTarget.blur();
+                      setSettings((s) => ({ ...s, muted: !s.muted }));
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="sb-icon-btn sb-chamfer-sm w-8 h-8 cursor-pointer"
+                  >
+                    {settings.muted ? <IconVolumeOff size={15} /> : <IconVolumeOn size={15} />}
+                  </button>
+
                   {!compactHud && (
-                    <>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      data-testid="hud-tools-drawer-btn"
+                      title="Tactical Systems & View Tools"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        e.currentTarget.blur();
+                        setToolsDrawerOpen((v) => !v);
+                      }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className={`sb-icon-btn sb-chamfer-sm w-8 h-8 cursor-pointer ${
+                        toolsDrawerOpen ? 'border-amber-400/70 text-amber-300' : ''
+                      }`}
+                    >
+                      <IconDrawer size={15} />
+                    </button>
+                  )}
+
+                  {compactHud && (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      title="Toggle Sector Radar"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        e.currentTarget.blur();
+                        setRadarVisibleOnCompact((v) => !v);
+                      }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className={`sb-icon-btn sb-chamfer-sm w-8 h-8 cursor-pointer ${
+                        radarVisibleOnCompact ? 'border-sky-400/70 text-sky-300' : ''
+                      }`}
+                    >
+                      <IconRadar size={15} />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="hud-pause-btn"
+                    title="Pause (Esc)"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      e.currentTarget.blur();
+                      setToolsDrawerOpen(false);
+                      setIsPaused((p) => !p);
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="sb-icon-btn sb-chamfer-sm w-8 h-8 border-amber-400/45 text-amber-300 cursor-pointer"
+                  >
+                    <IconPause size={15} />
+                  </button>
+
+                  {/* Collapsible Tactical Command Drawer (Replaces old STUDIO/SPR/THTR/FS pill clutter!) */}
+                  {toolsDrawerOpen && !compactHud && (
+                    <div
+                      data-testid="hud-tools-drawer"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className="absolute right-0 top-10 z-30 w-60 sb-plate sb-plate-accent sb-chamfer p-2.5 flex flex-col gap-1 text-xs"
+                    >
+                      <div className="px-1.5 pb-1 mb-0.5 border-b border-slate-700/60 font-display text-[10px] tracking-[0.16em] text-amber-400 uppercase">
+                        Command Utilities
+                      </div>
+
                       <button
                         type="button"
                         tabIndex={-1}
                         data-testid="hud-studio-btn"
-                        title="Open In-Game Studio"
                         onClick={(e) => {
                           e.stopPropagation();
                           e.currentTarget.blur();
+                          setToolsDrawerOpen(false);
                           setStudioOpen(true);
                         }}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        className="px-1.5 py-1 rounded border border-purple-400/50 bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 font-bold cursor-pointer"
+                        className="w-full px-2 py-1.5 flex items-center justify-between gap-3 whitespace-nowrap text-left hover:bg-purple-500/15 text-purple-200 transition cursor-pointer"
                       >
-                        {tr('hudStudio')}
+                        <span className="inline-flex items-center gap-2 font-ui font-semibold">
+                          <IconStudio size={14} /> {tr('hudStudio')}
+                        </span>
+                        <span className="font-telemetry text-[10px] text-purple-300/80">MODS</span>
                       </button>
 
                       <button
                         type="button"
                         tabIndex={-1}
                         data-testid="hud-art-toggle"
-                        title="Switch Art Pipeline (Sprites vs Vector SDF)"
                         onClick={(e) => {
                           e.stopPropagation();
                           e.currentTarget.blur();
                           toggleArtMode();
                         }}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        className={`px-1.5 py-1 rounded border cursor-pointer font-bold ${
-                          settings.artMode === 'nanobanana_sprites'
-                            ? 'border-[var(--sb-accent)]/60 bg-[var(--sb-accent-soft)] text-[var(--sb-accent)] hover:brightness-110'
-                            : 'border-[var(--sb-secondary)]/50 bg-[var(--sb-surface)]/92 text-[var(--sb-secondary)] hover:border-[var(--sb-secondary)]'
-                        }`}
+                        className="w-full px-2 py-1.5 flex items-center justify-between gap-3 whitespace-nowrap text-left hover:bg-amber-500/15 text-slate-200 transition cursor-pointer"
                       >
-                        {settings.artMode === 'nanobanana_sprites' ? 'SPR' : 'SDF'}
+                        <span className="font-ui font-semibold">Art Pipeline</span>
+                        <span className="font-telemetry text-[10px] font-bold text-amber-300">
+                          {settings.artMode === 'nanobanana_sprites' ? 'SPRITES' : 'VECTOR'}
+                        </span>
                       </button>
 
                       <button
                         type="button"
                         tabIndex={-1}
-                        title="Toggle Theater View"
+                        data-testid="hud-ssaa-toggle"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          e.currentTarget.blur();
+                          setSettings((s) => ({
+                            ...s,
+                            renderQuality:
+                              s.renderQuality === 'auto'
+                                ? 'crisp'
+                                : s.renderQuality === 'crisp'
+                                  ? 'performance'
+                                  : 'auto',
+                          }));
+                        }}
+                        className="w-full px-2 py-1.5 flex items-center justify-between gap-3 whitespace-nowrap text-left hover:bg-emerald-500/15 text-slate-200 transition cursor-pointer"
+                      >
+                        <span className="font-ui font-semibold">Supersampling</span>
+                        <span className="font-telemetry text-[10px] font-bold text-emerald-300">
+                          {settings.renderQuality === 'crisp'
+                            ? 'ULTRA 2×+'
+                            : settings.renderQuality === 'performance'
+                              ? 'PERF 0.85×'
+                              : 'AUTO 1.5×+'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        data-testid="hud-edge-pan-toggle"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          e.currentTarget.blur();
+                          engineRef.current.setCameraEdgePanEnabled(!hud.cameraEdgePanEnabled);
+                          setHud(engineRef.current.getHudSnapshot());
+                        }}
+                        className="w-full px-2 py-1.5 flex items-center justify-between gap-3 whitespace-nowrap text-left hover:bg-sky-500/15 text-slate-200 transition cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-2 font-ui font-semibold">
+                          <IconCrosshair size={13} /> Edge-Scroll Pan
+                        </span>
+                        <span
+                          className={`font-telemetry text-[10px] font-bold ${
+                            hud.cameraEdgePanEnabled ? 'text-sky-300' : 'text-slate-500'
+                          }`}
+                        >
+                          {hud.cameraEdgePanEnabled ? 'ON' : 'OFF'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        tabIndex={-1}
                         onClick={(e) => {
                           e.stopPropagation();
                           e.currentTarget.blur();
@@ -1416,65 +1761,47 @@ export const SignalBreacherApp: React.FC = () => {
                             viewMode: s.viewMode === 'theater' ? 'standard' : 'theater',
                           }));
                         }}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        className="px-1.5 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/92 hover:border-[var(--sb-accent)]/60 text-[var(--sb-text-secondary)] cursor-pointer"
+                        className="w-full px-2 py-1.5 flex items-center justify-between gap-3 whitespace-nowrap text-left hover:bg-slate-700/40 text-slate-200 transition cursor-pointer"
                       >
-                        {settings.viewMode === 'theater' ? 'STD' : 'THTR'}
+                        <span className="inline-flex items-center gap-2 font-ui font-semibold">
+                          <IconTheater size={13} /> Viewport
+                        </span>
+                        <span className="font-telemetry text-[10px] text-slate-400">
+                          {settings.viewMode === 'theater' ? 'THEATER' : 'STANDARD'}
+                        </span>
                       </button>
+
                       <button
                         type="button"
                         tabIndex={-1}
-                        title="Toggle Fullscreen"
                         onClick={(e) => {
                           e.stopPropagation();
                           e.currentTarget.blur();
                           toggleFullscreen();
                         }}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        className="px-1.5 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/92 hover:border-[var(--sb-accent)]/60 text-[var(--sb-text-secondary)] cursor-pointer"
+                        className="w-full px-2 py-1.5 flex items-center justify-between gap-3 whitespace-nowrap text-left hover:bg-slate-700/40 text-slate-200 transition cursor-pointer"
                       >
-                        {isFullscreen ? 'EXIT' : 'FS'}
+                        <span className="inline-flex items-center gap-2 font-ui font-semibold">
+                          <IconFullscreen size={13} /> Fullscreen
+                        </span>
+                        <span className="font-telemetry text-[10px] text-slate-400">
+                          {isFullscreen ? 'EXIT' : 'ENTER'}
+                        </span>
                       </button>
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        title="Toggle Mute"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          e.currentTarget.blur();
-                          setSettings((s) => ({ ...s, muted: !s.muted }));
-                        }}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        className="px-1.5 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/92 hover:border-[var(--sb-accent)]/60 text-[var(--sb-text-secondary)] cursor-pointer"
-                      >
-                        {settings.muted ? 'MUTE' : 'SFX'}
-                      </button>
-                    </>
+
+                      <div className="mt-0.5 pt-1 border-t border-slate-800 px-1.5 text-[10px] font-telemetry text-slate-400 leading-tight">
+                        PAN: WASD · RMB Drag · Radar · C=Core
+                      </div>
+                    </div>
                   )}
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    data-testid="hud-pause-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      e.currentTarget.blur();
-                      setIsPaused((p) => !p);
-                    }}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    className={`rounded border border-[var(--sb-accent)]/45 bg-[var(--sb-surface)]/92 hover:bg-[var(--sb-accent-soft)] text-[var(--sb-accent)] font-bold cursor-pointer ${
-                      compactHud ? 'px-3 py-1.5' : 'px-2 py-1'
-                    }`}
-                  >
-                    II
-                  </button>
                 </div>
               </div>
             </div>
 
-            {/* Bottom Peripheral Loadout Dock (4 Active + 2/3 Passive Slots, responsive clearance for Touch OC Pad) */}
+            {/* Bottom-Left Modular Arsenal Hardpoints & Passive Bays */}
             <div
-              className={`absolute inset-x-0 bottom-2 z-10 pointer-events-none px-2.5 sm:px-3 flex flex-wrap items-end justify-between gap-1.5 text-[11px] font-mono ${
-                showTouchPad ? 'pr-24' : ''
+              className={`absolute left-2.5 sm:left-3.5 bottom-2.5 z-10 pointer-events-none flex flex-col items-start gap-1.5 max-w-[calc(100%-220px)] ${
+                showTouchPad ? 'max-w-[calc(100%-110px)]' : ''
               }`}
             >
               <div className="flex flex-wrap items-center gap-1.5" data-testid="hud-active-slots">
@@ -1486,7 +1813,7 @@ export const SignalBreacherApp: React.FC = () => {
                   const hiddenCount = Math.max(0, hud.activeAttacks.length - visibleAttacks.length);
                   return (
                     <>
-                      {visibleAttacks.map((atk) => {
+                      {visibleAttacks.map((atk, idx) => {
                         const isCuratedKnown =
                           ATTACK_DEFINITIONS.some((d) => d.id === atk.definitionId) ||
                           FUSION_RECIPES.some((r) => r.id === atk.definitionId);
@@ -1498,38 +1825,62 @@ export const SignalBreacherApp: React.FC = () => {
                         return (
                           <div
                             key={atk.instanceId}
-                            className="px-2 py-1 rounded border bg-[var(--sb-surface)]/90 text-[var(--sb-text)] flex items-center gap-1.5"
-                            style={{ borderColor: `${atk.colorHex}66` }}
+                            className={`relative shrink-0 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)] ${
+                              compactHud ? 'w-[148px] h-[48px]' : 'w-[186px] h-[60px]'
+                            }`}
                           >
-                            {iconSrc && (
-                              <img
-                                src={iconSrc}
-                                alt={atk.name}
-                                className="w-4 h-4 rounded object-cover border border-[var(--sb-border)]"
-                              />
-                            )}
-                            <span style={{ color: atk.colorHex }} className="font-bold">
-                              {atk.name}
-                            </span>{' '}
-                            <span className="text-[var(--sb-text-muted)]">
-                              Lv{atk.level}
-                              {!compactHud && atk.payload !== 'kinetic'
-                                ? ` · ${atk.payload.toUpperCase()}`
-                                : ''}
-                            </span>
+                            <img
+                              src="./assets/ui/ui_weapon_socket.png"
+                              alt=""
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 w-full h-full object-fill select-none"
+                            />
+                            {/* Left Recessed Square Icon Dock */}
+                            <div
+                              className="absolute left-[10%] top-[20%] w-[21.5%] h-[60%] flex items-center justify-center p-0.5"
+                              style={{ boxShadow: `inset 0 0 8px ${atk.colorHex}45` }}
+                            >
+                              {iconSrc && (
+                                <img
+                                  src={iconSrc}
+                                  alt={atk.name}
+                                  className="w-full h-full object-contain"
+                                />
+                              )}
+                            </div>
+                            {/* Right Telemetry Screen Chamber */}
+                            <div className="absolute left-[38%] right-[11%] top-[22%] bottom-[22%] flex flex-col justify-center leading-tight min-w-0">
+                              <div className="flex items-center justify-between gap-1">
+                                <span
+                                  style={{ color: atk.colorHex }}
+                                  className="font-display text-[10px] sm:text-[11px] font-bold tracking-wide truncate"
+                                >
+                                  {atk.name}
+                                </span>
+                                <span className="font-telemetry text-[8.5px] px-1 bg-slate-950/90 border border-slate-700/70 text-slate-200 shrink-0">
+                                  MK.{atk.level}
+                                </span>
+                              </div>
+                              {!compactHud && (
+                                <span className="font-telemetry text-[8.5px] text-slate-300/85 uppercase tracking-wider truncate mt-0.5">
+                                  BAY 0{idx + 1} · {atk.payload}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         );
                       })}
                       {Array.from({ length: emptyCount }).map((_, i) => (
                         <div
                           key={`empty-a-${i}`}
-                          className="px-2 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface)]/80 text-[var(--sb-text-muted)]"
+                          className="sb-weapon-socket-empty sb-chamfer-sm px-2.5 py-2 flex items-center gap-1.5 font-telemetry text-[10px] text-slate-500/80 uppercase tracking-wider"
                         >
-                          {tr('hudSlotEmpty', { n: visibleAttacks.length + i + 1 })}
+                          <span className="w-1.5 h-1.5 bg-slate-700/80" />
+                          <span>BAY 0{visibleAttacks.length + i + 1}</span>
                         </div>
                       ))}
                       {hiddenCount > 0 && (
-                        <div className="px-2 py-1 rounded border border-purple-400/50 bg-purple-500/20 text-purple-200 font-bold">
+                        <div className="sb-plate sb-chamfer-sm px-2 py-1.5 border-purple-400/60 text-purple-200 font-telemetry text-[11px] font-bold">
                           +{hiddenCount}
                         </div>
                       )}
@@ -1545,19 +1896,51 @@ export const SignalBreacherApp: React.FC = () => {
                     return (
                       <div
                         key={`pas-${i}`}
-                        className={`px-2 py-1 rounded border bg-[var(--sb-surface)]/88 ${
+                        className={`sb-chamfer-sm px-2 py-0.5 text-[10px] font-telemetry tracking-wide uppercase ${
                           p
-                            ? 'border-emerald-400/45 text-emerald-300'
-                            : 'border-[var(--sb-border)] text-[var(--sb-text-muted)]'
+                            ? 'sb-plate border-emerald-400/50 text-emerald-300'
+                            : 'sb-weapon-socket-empty text-slate-500/75'
                         }`}
                       >
-                        {p ? `${p.name} Lv${p.level}` : tr('hudPassive', { n: i + 1 })}
+                        {p ? `${p.name} MK.${p.level}` : `AUX 0${i + 1}`}
                       </div>
                     );
                   })}
                 </div>
               )}
             </div>
+
+            {/* Bottom-Right Interactive Tactical Radar Minimap (Full 3200x1800 Deep Void View) */}
+            {(!compactHud || radarVisibleOnCompact) && (
+              <div
+                data-hud-interactive="true"
+                className={`absolute z-20 pointer-events-none ${
+                  showTouchPad ? 'right-2.5 bottom-24' : 'right-3.5 bottom-2.5'
+                }`}
+              >
+                <TacticalRadarMinimap
+                  engineRef={engineRef}
+                  cameraZoom={hud.cameraZoom}
+                  compact={compactHud}
+                  onNavigateWorld={(wx, wy) => {
+                    engineRef.current.setCameraAnchor(wx, wy);
+                    setHud(engineRef.current.getHudSnapshot());
+                  }}
+                  onRecenter={() => {
+                    engineRef.current.recenterCamera();
+                    setHud(engineRef.current.getHudSnapshot());
+                  }}
+                  onAdjustZoom={(delta) => {
+                    engineRef.current.adjustCameraZoom(delta);
+                    setHud(engineRef.current.getHudSnapshot());
+                  }}
+                  onResetZoom={() => {
+                    engineRef.current.setCameraZoom(CAMERA_DEFAULT_ZOOM);
+                    setHud(engineRef.current.getHudSnapshot());
+                  }}
+                />
+              </div>
+            )}
 
             {showTouchPad && arenaInteractive && (
               <TouchHudControls
