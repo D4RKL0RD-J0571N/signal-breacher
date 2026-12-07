@@ -1,4 +1,5 @@
 import React from 'react';
+import { UI_CHROME_PATHS } from './TacticalControls';
 
 interface TouchHudControlsProps {
   readyRatio: number;
@@ -10,7 +11,7 @@ interface TouchHudControlsProps {
 }
 
 /**
- * Ergonomic mobile Hold-to-Overclock reactor pad with circular charge & recharge telemetry.
+ * Ergonomic mobile Hold-to-Overclock reactor dial backed by `ui_touch_oc_pad.png`.
  */
 export const TouchHudControls: React.FC<TouchHudControlsProps> = ({
   readyRatio,
@@ -22,7 +23,7 @@ export const TouchHudControls: React.FC<TouchHudControlsProps> = ({
 }) => {
   const ready = readyRatio >= 0.999;
   const activeRatio = holdChargeRatio > 0.02 ? holdChargeRatio : readyRatio;
-  const radius = 29;
+  const radius = 25;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - Math.max(0, Math.min(1, activeRatio)));
 
@@ -50,45 +51,53 @@ export const TouchHudControls: React.FC<TouchHudControlsProps> = ({
         onPointerUp={onHoldEnd}
         onPointerCancel={onHoldEnd}
         onContextMenu={(e) => e.preventDefault()}
-        className={`pointer-events-auto relative w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-full flex items-center justify-center touch-none transition-transform cursor-pointer shadow-xl ${
+        className={`pointer-events-auto relative w-[78px] h-[78px] sm:w-[88px] sm:h-[88px] rounded-full flex items-center justify-center touch-none transition-transform cursor-pointer ${
           isHolding
-            ? 'scale-95 bg-[var(--sb-accent)]/25 border-2 border-[var(--sb-accent)]'
+            ? 'scale-95 drop-shadow-[0_0_18px_rgba(245,158,11,0.75)]'
             : ready
-              ? 'bg-[var(--sb-surface)]/92 border border-[var(--sb-accent)]/70'
-              : 'bg-[var(--sb-surface)]/85 border border-[var(--sb-border)]'
+              ? 'drop-shadow-[0_0_14px_rgba(245,158,11,0.45)]'
+              : 'opacity-90 drop-shadow-[0_8px_16px_rgba(0,0,0,0.8)]'
         }`}
       >
+        <img
+          src={UI_CHROME_PATHS.touchOcPad}
+          alt=""
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 w-full h-full object-contain select-none transition ${
+            ready || isHolding ? 'brightness-115' : 'grayscale-[25%] brightness-90'
+          }`}
+        />
         <svg viewBox="0 0 68 68" className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none">
           <circle
             cx="34"
             cy="34"
             r={radius}
             fill="none"
-            stroke="rgba(255,255,255,0.10)"
-            strokeWidth="4"
+            stroke="rgba(255,255,255,0.08)"
+            strokeWidth="3.5"
           />
           <circle
             cx="34"
             cy="34"
             r={radius}
             fill="none"
-            stroke={holdChargeRatio > 0.02 ? '#FBBF24' : 'var(--sb-accent)'}
-            strokeWidth={holdChargeRatio > 0.02 ? '5' : '3.5'}
+            stroke={holdChargeRatio > 0.02 ? '#FDE68A' : ready ? '#F59E0B' : '#38BDF8'}
+            strokeWidth={holdChargeRatio > 0.02 ? '4.5' : '3.5'}
             strokeLinecap="round"
             strokeDasharray={circumference}
             strokeDashoffset={dashOffset}
           />
         </svg>
 
-        <div className="relative z-10 flex flex-col items-center leading-none font-mono">
+        <div className="relative z-10 flex flex-col items-center leading-none font-telemetry">
           <span
-            className={`text-[11px] font-extrabold tracking-tight ${
-              isHolding || ready ? 'text-[var(--sb-accent)]' : 'text-[var(--sb-text-secondary)]'
+            className={`text-[10px] font-extrabold tracking-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] ${
+              isHolding || ready ? 'text-amber-300' : 'text-slate-200'
             }`}
           >
             {statusText}
           </span>
-          <span className="text-[9px] text-[var(--sb-text-muted)] mt-0.5">
+          <span className="text-[8px] text-slate-400 mt-0.5 uppercase tracking-wider">
             {isHolding ? 'SURGE' : 'PRESS'}
           </span>
         </div>

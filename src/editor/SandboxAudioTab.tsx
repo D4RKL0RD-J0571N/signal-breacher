@@ -3,6 +3,7 @@ import type { MusicMood, MusicStyleId } from '../audio/musicEngine';
 import type { OstTrackDef, OstTrackId } from '../audio/ostRegistry';
 import { useI18n } from '../i18n/i18n';
 import { OstJukeboxWidget } from '../ui/OstJukeboxWidget';
+import { TacticalSlider } from '../ui/TacticalControls';
 
 interface SandboxAudioTabProps {
   musicStyle: MusicStyleId;
@@ -50,8 +51,8 @@ export const SandboxAudioTab: React.FC<SandboxAudioTabProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="p-3 rounded-lg border border-[var(--sb-border-accent)] bg-[var(--sb-surface-alt)] space-y-3">
-        <div className="font-mono text-[11px] font-bold text-[var(--sb-accent)] uppercase tracking-wider">
+      <div className="p-3 sb-plate sb-plate-accent sb-chamfer-sm space-y-3">
+        <div className="font-telemetry text-[11px] font-bold text-[var(--sb-accent)] uppercase tracking-wider">
           {t('settingsMusicStyle')}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -62,7 +63,7 @@ export const SandboxAudioTab: React.FC<SandboxAudioTabProps> = ({
               tabIndex={-1}
               data-testid={`studio-music-${s.id}`}
               onClick={() => onChangeMusicStyle(s.id)}
-              className={`px-3 py-2 rounded-lg border font-mono text-xs font-bold cursor-pointer ${
+              className={`px-3 py-2 sb-chamfer-sm border font-telemetry text-xs font-bold cursor-pointer ${
                 musicStyle === s.id
                   ? 'border-[var(--sb-accent)] bg-[var(--sb-secondary-soft)] text-[var(--sb-accent)]'
                   : 'border-[var(--sb-border)] bg-[var(--sb-bg)] text-[var(--sb-text-secondary)] hover:border-[var(--sb-text-muted)]'
@@ -73,21 +74,16 @@ export const SandboxAudioTab: React.FC<SandboxAudioTabProps> = ({
           ))}
         </div>
 
-        <label className="block space-y-1.5">
-          <div className="flex justify-between font-mono text-[11px]">
-            <span className="text-[var(--sb-text-secondary)]">{t('settingsMusicVolume')}</span>
-            <span className="text-[var(--sb-accent)] tabular-nums">{Math.round(musicVolume * 100)}%</span>
-          </div>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.01}
-            value={musicVolume}
-            onChange={(e) => onChangeMusicVolume(Number(e.target.value))}
-            className="w-full sb-range"
-          />
-        </label>
+        <TacticalSlider
+          compact
+          label={t('settingsMusicVolume')}
+          valueDisplay={`${Math.round(musicVolume * 100)}%`}
+          min={0}
+          max={1}
+          step={0.01}
+          value={musicVolume}
+          onChange={onChangeMusicVolume}
+        />
 
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="font-mono text-[10px] text-[var(--sb-text-muted)] mr-1">Preview Mood:</span>
@@ -116,8 +112,8 @@ export const SandboxAudioTab: React.FC<SandboxAudioTabProps> = ({
         onResumeAutoMood={onResumeAutoMood}
       />
 
-      <div className="p-3 rounded-lg border border-purple-500/30 bg-[var(--sb-surface-alt)] space-y-2.5">
-        <div className="font-mono text-[11px] font-bold text-purple-300 uppercase tracking-wider">
+      <div className="p-3 sb-plate sb-chamfer-sm border-purple-500/35 space-y-2.5">
+        <div className="font-telemetry text-[11px] font-bold text-purple-300 uppercase tracking-wider">
           Live Effects &amp; Swarm Sandbox
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -125,7 +121,7 @@ export const SandboxAudioTab: React.FC<SandboxAudioTabProps> = ({
             type="button"
             tabIndex={-1}
             onClick={() => onTriggerSandbox('shockwave')}
-            className="px-3 py-2 rounded-lg border border-[var(--sb-border-accent)] bg-[var(--sb-secondary-soft)] hover:opacity-90 font-mono text-[11px] text-[var(--sb-accent)] cursor-pointer"
+            className="px-3 py-2 sb-chamfer-sm border border-[var(--sb-border-accent)] bg-[var(--sb-secondary-soft)] hover:opacity-90 font-telemetry text-[11px] text-[var(--sb-accent)] cursor-pointer"
           >
             Test Shockwave
           </button>
@@ -133,7 +129,7 @@ export const SandboxAudioTab: React.FC<SandboxAudioTabProps> = ({
             type="button"
             tabIndex={-1}
             onClick={() => onTriggerSandbox('shatter')}
-            className="px-3 py-2 rounded-lg border border-amber-400/45 bg-amber-500/15 hover:bg-amber-500/25 font-mono text-[11px] text-amber-200 cursor-pointer"
+            className="px-3 py-2 sb-chamfer-sm border border-amber-400/45 bg-amber-500/15 hover:bg-amber-500/25 font-telemetry text-[11px] text-amber-200 cursor-pointer"
           >
             Test Shatter Burst
           </button>
@@ -142,7 +138,7 @@ export const SandboxAudioTab: React.FC<SandboxAudioTabProps> = ({
             tabIndex={-1}
             disabled={!isActiveRun}
             onClick={() => onTriggerSandbox('wing')}
-            className="px-3 py-2 rounded-lg border border-emerald-400/45 bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 font-mono text-[11px] text-emerald-200 cursor-pointer"
+            className="px-3 py-2 sb-chamfer-sm border border-emerald-400/45 bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 font-telemetry text-[11px] text-emerald-200 cursor-pointer"
           >
             Spawn Galaga Wing
           </button>
@@ -151,7 +147,7 @@ export const SandboxAudioTab: React.FC<SandboxAudioTabProps> = ({
             tabIndex={-1}
             disabled={!isActiveRun}
             onClick={() => onTriggerSandbox('bolts')}
-            className="px-3 py-2 rounded-lg border border-rose-400/45 bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-40 font-mono text-[11px] text-rose-200 cursor-pointer"
+            className="px-3 py-2 sb-chamfer-sm border border-rose-400/45 bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-40 font-telemetry text-[11px] text-rose-200 cursor-pointer"
           >
             Spawn Void Bolts
           </button>

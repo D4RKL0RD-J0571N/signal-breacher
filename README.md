@@ -25,7 +25,7 @@
 
 **Signal Breacher** is a standalone 2D space-defense arcade roguelite for **Web (Desktop & Mobile)** and **Android** targeting **60+ FPS mobile** and **144 FPS desktop**. Command **Relay Station AEGIS-9** at the center of a vast **`3200 × 1800` Deep Void** sector across Standard Campaigns (Sectors 01–06) or **Endless Free Roam (Sectors 07+)** against coordinated *Galaga* / *Astro-Avenger* enemy armadas, active Sector 1+ plasma volleys, orbital **Void Snipers**, and the 3-phase **Nullifier Sovereign**.
 
-In **v2.6.0**, Signal Breacher pairs a **Hard-Sci-Fi Orbital Command UI** (custom brushed-titanium Google Flow HUD chrome, interactive **Sector Radar Minimap**, wired **28-Node PCB Skill Tree**, and collapsible Command Utilities drawer) with **free full-sector camera panning & `0.40x–2.0x` zoom**, **Shard-controlled XP leveling**, **desktop SSAA Supersampling (`1.5×–2.5×`)** + progressive sharp mip-pyramids, **41 bundled Google Flow art & chrome assets**, **10-track Music Flow OST + 20 sliced SFX**, **4 languages (`EN/ES/FR/DE`)**, and **FNV-1a checksummed Cloud Save v2**.
+In **v2.6.0+**, Signal Breacher pairs a **15-Plate Hard-Sci-Fi Orbital Command UI Chrome Kit** (custom brushed-titanium Google Flow bezels across the Core Bridge, Winged Sector Badge, interactive **Sector Radar**, Holocard Drafts, Dual-Window Comms Bay, and bespoke Hardware Sliders, Toggles & Dropdowns) with **free full-sector camera panning & `0.40x–2.0x` zoom**, **Shard-controlled XP leveling**, **desktop SSAA Supersampling (`1.5×–2.5×`)** + progressive sharp mip-pyramids, **52 bundled Google Flow art & chrome assets**, **10-track Music Flow OST + 20 sliced SFX**, **4 languages (`EN/ES/FR/DE`)**, and **FNV-1a checksummed Cloud Save v2**.
 
 ---
 
@@ -37,57 +37,74 @@ In **v2.6.0**, Signal Breacher pairs a **Hard-Sci-Fi Orbital Command UI** (custo
 | **Galaga / Astro-Avenger Armada AI** | Zero-GC **`ArmadaGroupSlot`** choreography (`Crescent`, `V-Wedge`, `Broadside Phalanx`, `Sniper Overwatch Screen`) holds synchronized marching ranks firing rhythmic plasma volleys from Sector 01 onward, while a **Fleet Attack Director** peels off 1–2 strikers for curving swoop-and-return runs; **Void Snipers** patrol fair bounded lanes (`560–710px`). |
 | **Shard-Controlled XP & 28-Node Skill Tree** | Enemies drop **XP-bearing Data Shards** so players pace their own level-ups. Each level awards **+1 Skill Point** for the data-driven **28-Node Tactical Skill Tree** (`Citadel`, `Arsenal`, `Reactor`, `Recon`) rendered as a wired SVG PCB circuit graph, alongside the permanent **20-Node Radial Research Lattice**. |
 | **Auto-Systems, Blueprints & Lv 1+ Fusions** | 4 asymmetric Operators (`VEX`, `KARA`, `ZERO`, `BASTION`) deploy upgradable **Autonomous Citadel Companions** alongside manual **Telemetry Paint** (`+35%` Shards / `+25%` XP / Turret Focus), procedural **`[Chassis × Delivery × Payload × Mutation]`** rolls, and **Lv 1+ Multi-Effect Fusions**. |
-| **Hard-Sci-Fi Orbital Command UI & Flow Chrome** | `Oxanium` / `Chakra Petch` / `JetBrains Mono` typography, bespoke SVG icons, and 4 alpha-keyed Google Flow titanium chrome plates (**Core Hull Bridge**, **Hollow Cyan-Tick Radar Bezel**, **Machined Weapon Hardpoint Sockets**, **Winged Sovereign Boss Crown**). |
-| **SSAA Supersampling & Dual Pipeline** | Desktop **SSAA (`1.5×–2.5×`)** + WebGL2 MSAA + progressive `2×` halving mip-chain with alpha-safe unsharp crispness + dynamic `size × zoom × dpr` mip selection; instant live hot-swap between **37 NanoBanana Sprites** and **3-draw-call WebGL2 Instanced SDF Shaders** (with Canvas 2D fallback). |
+| **Hard-Sci-Fi Orbital Command UI & 15-Plate Flow Chrome** | `Oxanium` / `Chakra Petch` / `JetBrains Mono` typography, bespoke SVG icons, custom [`TacticalControls`](src/ui/TacticalControls.tsx) (`TacticalSlider`, `TacticalToggle`, `TacticalSelect`, `TacticalModalFrame`, `TacticalHoloCard`, `TacticalActionButton`), and **15 alpha-keyed Google Flow titanium chrome plates** across HUD, Comms, Holocards, Settings, Studio, and Android Dial. |
+| **SSAA Supersampling & Dual Pipeline** | Desktop **SSAA (`1.5×–2.5×`)** + WebGL2 MSAA + progressive `2×` halving mip-chain with alpha-safe unsharp crispness + dynamic `size × zoom × dpr` mip selection; instant live hot-swap between **37 NanoBanana / Remastered Flow Sprites** (including transparent Batch A weapon/evo icons & Batch B operator/AI busts) and **3-draw-call WebGL2 Instanced SDF Shaders**. |
 | **Free Roam Sandbox, Studio & Audio** | Endless Free Roam Customizer (`2..99` active bays, `3..99` effects/weapon, up to `24` turrets, custom seeds), 4-tab **In-Game Studio** (`Mod Pack v2`), **10-track Music Flow OST + 20 SFX/stingers** + 3 procedural synth styles, and **`38/38`** deterministic `node:test` specs. |
 
 ---
 
-## Interface & Gameplay Showcase (`v2.6.0`)
+## Interface & Gameplay Showcase (`v2.6.0+`)
 
 <table>
   <tr>
     <td width="50%" align="center">
       <img src="docs/images/screen-title.png" alt="Orbital Command Title Bridge" width="100%" />
       <br />
-      <sub><strong>Orbital Command Title Bridge</strong> — Asymmetric 2-column command deck, 4 Operator Deployment Bay & Free Roam toggle.</sub>
+      <sub><strong>Orbital Command Title Bridge</strong> — Remastered Google Flow Operator portraits (<code>VEX</code>, <code>KARA</code>, <code>ZERO</code>), anodized CTA plates &amp; Free Roam toggle.</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/images/screen-combat.png" alt="Deep Void Armada Combat & Titanium HUD" width="100%" />
       <br />
-      <sub><strong>Deep Void Armada Combat</strong> — Google Flow Core Bridge, Sector Radar bezel, Weapon Hardpoints & Sector 1 armada volleys.</sub>
+      <sub><strong>Deep Void Armada Combat</strong> — Winged Sector Badge XP slot, Core Bridge, Sector Radar bezel, Weapon Hardpoints &amp; active plasma beams.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/images/screen-sector-pan.png" alt="Free Camera Panning & Command Utilities Drawer" width="100%" />
+      <img src="docs/images/screen-level-cards.png" alt="Upgrade Draft Titanium Holocards" width="100%" />
       <br />
-      <sub><strong>Free Camera Panning & SSAA Drawer</strong> — WASD/RMB/Radar scrolling past AEGIS-9 with cyan Home Beacon & live SSAA switch.</sub>
+      <sub><strong>Level-Up Holocard Draft</strong> — 9-sliced <code>ui_holocard_frame</code> vessels housing transparent weapon sprites inside <code>TacticalModalFrame</code>.</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/images/screen-skill-tree.png" alt="28-Node Wired Tactical Skill Tree" width="100%" />
+      <img src="docs/images/screen-comms.png" alt="AEGIS-9 Dual-Window Comms Transmission Deck" width="100%" />
       <br />
-      <sub><strong>28-Node Tactical Skill Tree</strong> — Orthogonal SVG PCB circuit graph across Citadel, Arsenal, Reactor & Recon branches.</sub>
+      <sub><strong>Dual-Window Comms Console</strong> — <code>ui_comms_panel</code> framing the holographic AEGIS-9 AI core portrait beside Sector transmission copy.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/screen-settings.png" alt="Settings Hardware Controls" width="100%" />
+      <br />
+      <sub><strong>Settings &amp; Calibration Suite</strong> — Bespoke <code>TacticalSlider</code> tracks &amp; hex faders, <code>TacticalToggle</code> switches, and <code>TacticalSelect</code> dropdowns.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/screen-sector-pan.png" alt="Free Camera Panning & Command Utilities Drawer" width="100%" />
+      <br />
+      <sub><strong>Free Camera Panning &amp; SSAA Drawer</strong> — WASD/RMB/Radar scrolling past AEGIS-9 with cyan Home Beacon &amp; live SSAA switch.</sub>
     </td>
   </tr>
 </table>
 
 <table>
   <tr>
-    <td width="33%" align="center">
+    <td width="25%" align="center">
+      <img src="docs/images/screen-skill-tree.png" alt="28-Node Wired Tactical Skill Tree" width="100%" />
+      <br />
+      <sub><strong>28-Node Skill Tree</strong> — Wired SVG PCB graph across Citadel, Arsenal, Reactor &amp; Recon.</sub>
+    </td>
+    <td width="25%" align="center">
       <img src="docs/images/screen-android-touch.png" alt="Android Landscape Hold-to-Overclock HUD" width="100%" />
       <br />
-      <sub><strong>Android Touch HUD</strong> — Titanium Core Bridge, weapon socket, pinch-zoom & 2-thumb <code>HOLD OC</code> pad.</sub>
+      <sub><strong>Android Touch HUD</strong> — Circular titanium <code>ui_touch_oc_pad</code> reactor dial &amp; pinch-zoom.</sub>
     </td>
-    <td width="33%" align="center">
+    <td width="25%" align="center">
       <img src="docs/images/screen-assets-replacer.png" alt="4-Tab In-Game Studio Editor" width="100%" />
       <br />
-      <sub><strong>In-Game Studio</strong> — 37 sprite overrides, orbital props, GLSL shader presets & OST sandbox.</sub>
+      <sub><strong>In-Game Studio</strong> — 37 sprite overrides, orbital props, GLSL shader sliders &amp; OST sandbox.</sub>
     </td>
-    <td width="33%" align="center">
+    <td width="25%" align="center">
       <img src="docs/images/screen-research-codex.png" alt="20-Node Radial Research Lattice" width="100%" />
       <br />
-      <sub><strong>Research Lattice</strong> — 20-node permanent DAG unlocks, operators & evolution recipes.</sub>
+      <sub><strong>Research Lattice</strong> — 20-node permanent DAG unlocks &amp; evolution recipes.</sub>
     </td>
   </tr>
 </table>
@@ -207,8 +224,8 @@ signal-breacher/
 │   └── itch/                               # itch.io storefront metadata, cover & banner
 ├── public/assets/
 │   ├── audio/                              # 10 Music Flow OST tracks, 6 stingers & 14 SFX clips
-│   ├── nanobanana/                         # 37 pre-bundled sprites, portraits, props & icons
-│   └── ui/                                 # 4 alpha-keyed Google Flow titanium HUD chrome plates
+│   ├── nanobanana/                         # 37 pre-bundled sprites, portraits (Batch A+B remastered), props & icons
+│   └── ui/                                 # 15 alpha-keyed Google Flow titanium HUD, modal & control plates (Batch C)
 ├── scripts/package-release.mjs             # Cross-platform zip/APK packager & SHA-256 generator
 ├── src/
 │   ├── assets/                             # 37 AssetSlotDefs, sharp mip SpriteAtlasLoader, LayeredWeaponComposer
@@ -224,7 +241,7 @@ signal-breacher/
 │   ├── renderer/                           # WebGL2 instanced SDF (MSAA/SSAA) & Canvas 2D overlay/fallback
 │   ├── shaders/                            # GLSL ES 3.00 shaders & 4 presets
 │   ├── themes/                             # CV-calibrated 4-theme registry
-│   ├── ui/                                 # Orbital Command HUD, Sector Radar, Wired Skill Tree & modals
+│   ├── ui/                                 # Orbital Command HUD, TacticalControls (15 plates), Radar, Skill Tree & modals
 │   └── utils/                              # Math, colors, PRNG, storage helpers & unit tests
 ├── .impeccable.md                          # Hard-Sci-Fi Orbital Command visual design system
 ├── TODO.md                                 # Backlog & personal future project notes

@@ -1,6 +1,6 @@
-# Signal Breacher — System Architecture (`v2.6.0`)
+# Signal Breacher — System Architecture (`v2.6.0+`)
 
-> Deep technical reference covering deterministic simulation across the `3200 × 1800` Deep Void world, Galaga / Astro-Avenger armada choreography, free camera panning, desktop SSAA supersampling, the dual WebGL2 SDF + sharp mip-pyramid sprite pipeline, the Hard-Sci-Fi Orbital Command UI chrome, procedural/OST audio, and FNV-1a checksummed persistence.
+> Deep technical reference covering deterministic simulation across the `3200 × 1800` Deep Void world, Galaga / Astro-Avenger armada choreography, free camera panning, desktop SSAA supersampling, the dual WebGL2 SDF + sharp mip-pyramid sprite pipeline, the 15-plate Hard-Sci-Fi Orbital Command Titanium UI Chrome & custom hardware controls, procedural/OST audio, and FNV-1a checksummed persistence.
 
 ---
 
@@ -23,7 +23,7 @@ Audio (`src/audio/`)             --> Music Flow 10-track OST streamer, AudioAsse
 I18n (`src/i18n/`)               --> Type-safe EN/ES/FR/DE UI, Customizer, Story Beat & 28-Node Skill Tree copy
 Persistence (`src/persistence/`) --> Settings (SSAA resolveTargetRenderDpr), RunCustomizationConfig, Cloud Save v2
 Editor (`src/editor/`)           --> 4-tab In-Game Studio (Assets, Decor, Shaders, Sandbox) + ModPack v2
-UI (`src/ui/`)                   --> Orbital Command HUD, Google Flow Chrome, Sector Radar, Wired Skill Tree & Modals
+UI (`src/ui/`)                   --> Orbital Command HUD, TacticalControls (15 Titanium UI Plates), Radar & Modals
 ```
 
 ---
@@ -65,14 +65,24 @@ UI (`src/ui/`)                   --> Orbital Command HUD, Google Flow Chrome, Se
 
 ---
 
-## 4. Hard-Sci-Fi Orbital Command UI & Google Flow Chrome (`src/ui/`, `public/assets/ui/`)
+## 4. Hard-Sci-Fi Orbital Command UI & 15-Plate Titanium Chrome (`src/ui/`, `public/assets/ui/`)
 
 - **Design System (`.impeccable.md`, `src/index.css`)**: `Oxanium` display, `Chakra Petch` UI body, and `JetBrains Mono` tabular telemetry over 45° chamfered dark titanium panels (`.sb-plate`, `.sb-chamfer*` inside `@layer components`) and uniform-stroke SVG icons (`src/ui/TacticalIcons.tsx`).
-- **4 Bespoke Google Flow Titanium Chrome Plates (`public/assets/ui/*.png`)**:
-  - `ui_hud_plate.png` (`1024×378`) — Frames the top-center **AEGIS-9 Core Hull Integrity & Sector Clock Bridge**.
+- **Custom Hardware Control Primitives (`src/ui/TacticalControls.tsx`)**: All menus, Settings, Free Roam Customizer, 4-Tab In-Game Studio, Pause, Summary, Comms, and Level-Up Holocards replace generic browser `<input type="range">`, `<select>`, `<input type="checkbox">`, and flat modals with relative-path (`./assets/ui/...`) titanium components safe across Vite dev, `itch.io` subpath builds, and Capacitor Android WebView:
+  - `TacticalModalFrame` (`ui_modal_frame.png`, `1024×590` 9-sliced corner armor + cyan L-brackets).
+  - `TacticalHoloCard` (`ui_holocard_frame.png`, `571×768` 9-sliced amber/cyan bezel for Level-Up Draft cards).
+  - `TacticalSlider` (`ui_slider_track.png` `768×160` + `ui_slider_thumb.png` `128×128` synchronized over accessible `<input type="range">` across Settings, Customizer, Shaders, Decor & Audio).
+  - `TacticalToggle` (`ui_toggle_frame.png`, `384×184` steel housing + illuminated stadium actuator).
+  - `TacticalSelect` (`ui_dropdown_frame.png`, `768×291` 9-sliced chevron bezel + fullscreen/viewport-aware portal listbox).
+  - `TacticalActionButton` (`ui_btn_primary.png` `640×242` anodized bronze CTA & `ui_btn_tactical.png` `640×243` gunmetal secondary chrome).
+- **Live HUD, Comms & Touch Plates (`public/assets/ui/*.png`)**:
+  - `ui_hud_plate.png` (`1024×378`) — Top-center **AEGIS-9 Core Hull Integrity & Sector Clock Bridge**.
+  - `ui_sector_badge.png` (`640×308`) — Top-left winged **Sector / Level / Companion / XP** readout with recessed XP bar slot.
   - `ui_radar_bezel.png` (`768×441`, alpha-cut hollow center preserving cyan calibration ticks) — Frames the live 20 Hz **Sector Radar Minimap** (`TacticalRadarMinimap.tsx`).
-  - `ui_weapon_socket.png` (`640×228`) — Houses active weapon sprites and telemetry bays in the bottom-left Modular Arsenal Dock.
+  - `ui_weapon_socket.png` (`640×228`) — Houses transparent-keyed weapon sprites (`atk_*`, `evo_*`, procedural recipes) in the bottom-left Modular Arsenal Dock.
   - `ui_boss_bar_frame.png` (`1024×225`) — Frames the winged **Sovereign Boss Integrity Crown**.
+  - `ui_comms_panel.png` (`1024×390`, dual hollow viewports) — Frames `StoryBeatOverlay` transmissions (`relay_ai_portrait.png` & remastered `VEX` / `KARA` / `ZERO` busts).
+  - `ui_touch_oc_pad.png` (`256×256`) — Circular brushed titanium reactor dial around the Android `HOLD OC` SVG gauge.
 - **Wired SVG PCB Circuit Skill Tree (`TacticalSkillTreeModal.tsx`)**: Renders orthogonal energized/unlocked/locked circuit traces connecting all 4 tiers across a dedicated `T1–T4` gutter.
 - **Collapsible Command Utilities Drawer**: Consolidates `Studio`, `Art Pipeline (SPRITES/VECTOR)`, `Supersampling (AUTO 1.5×+ / ULTRA 2×+ / PERF)`, `Edge-Scroll Pan`, `Viewport`, and `Fullscreen` out of the main HUD bar.
 

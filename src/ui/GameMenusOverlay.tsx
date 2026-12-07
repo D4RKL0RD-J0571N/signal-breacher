@@ -31,6 +31,13 @@ import {
 } from '../persistence/settingsStore';
 import { THEME_OPTIONS, type ThemeId } from '../themes/themeRegistry';
 import { OstJukeboxWidget } from './OstJukeboxWidget';
+import {
+  TacticalActionButton,
+  TacticalModalFrame,
+  TacticalSelect,
+  TacticalSlider,
+  TacticalToggle,
+} from './TacticalControls';
 import type { ShellMenuKind } from './TitleAndSummaryOverlays';
 
 interface GameMenusOverlayProps {
@@ -139,44 +146,37 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
       data-testid={`modal-${menu}`}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="w-full max-w-2xl max-h-[94%] flex flex-col sb-modal-frame sb-chamfer-lg sb-corner-marks overflow-hidden">
+      <TacticalModalFrame maxWidthClass="max-w-2xl" accent={menu === 'codex' ? 'cyan' : 'amber'}>
         <div className="flex items-center justify-between px-4 sm:px-5 py-2.5 sm:py-3 border-b border-slate-700/70 bg-slate-950/85">
           <h2 className="font-display text-sm sm:text-base font-extrabold tracking-[0.14em] uppercase text-amber-400">
             {menuTitle[menu]}
           </h2>
-          <button
-            type="button"
-            tabIndex={-1}
-            data-testid="modal-close-btn"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onClose();
-            }}
-            className="sb-btn-tactical sb-chamfer-sm px-3 py-1 font-display text-[11px] font-bold tracking-wider uppercase cursor-pointer"
+          <TacticalActionButton
+            variant="tactical"
+            dataTestId="modal-close-btn"
+            onClick={onClose}
+            className="text-[11px] py-1 px-3"
           >
             {t('menuClose')}
-          </button>
+          </TacticalActionButton>
         </div>
 
-        <div className="p-3.5 sm:p-5 overflow-y-auto sb-scroll text-xs text-[var(--sb-text)] space-y-4">
+        <div className="p-3 sm:p-4 overflow-y-auto sb-scroll text-xs text-[var(--sb-text)] space-y-3">
           {menu === 'settings' && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="sm:col-span-2 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[var(--sb-text)]">{t('settingsTheme')}</span>
-                    <select
-                      data-testid="settings-theme-select"
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="sm:col-span-2 space-y-2 p-2.5 sb-plate sb-chamfer-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-telemetry text-[var(--sb-text)] uppercase tracking-wider text-[11px]">
+                      {t('settingsTheme')}
+                    </span>
+                    <TacticalSelect<ThemeId>
+                      dataTestId="settings-theme-select"
                       value={settings.themeId}
-                      onChange={(e) => onUpdateSettings({ themeId: e.target.value as ThemeId })}
-                      className="rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] px-2.5 py-1 text-xs font-mono text-[var(--sb-accent)]"
-                    >
-                      {THEME_OPTIONS.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
+                      options={THEME_OPTIONS.map((opt) => ({ id: opt.id, label: opt.label }))}
+                      onChange={(id) => onUpdateSettings({ themeId: id })}
+                      className="min-w-[210px]"
+                    />
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {THEME_OPTIONS.map((opt) => {
@@ -191,27 +191,21 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                             e.currentTarget.blur();
                             onUpdateSettings({ themeId: opt.id });
                           }}
-                          className={`p-2 rounded-lg border text-left transition cursor-pointer ${
+                          className={`p-2 sb-chamfer-sm border text-left transition cursor-pointer ${
                             active
-                              ? 'border-[var(--sb-accent)] bg-[var(--sb-accent-soft)]'
+                              ? 'border-[var(--sb-accent)] bg-[var(--sb-accent-soft)] shadow-[0_0_12px_rgba(245,158,11,0.18)]'
                               : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-border-strong)]'
                           }`}
                         >
                           <div className="flex items-center gap-1.5 mb-1">
                             <span
-                              className="w-3 h-3 rounded-sm border border-white/15"
+                              className="w-3 h-3 border border-white/20"
                               style={{ backgroundColor: opt.swatches[0] }}
                             />
-                            <span
-                              className="w-3 h-3 rounded-sm"
-                              style={{ backgroundColor: opt.swatches[1] }}
-                            />
-                            <span
-                              className="w-3 h-3 rounded-sm"
-                              style={{ backgroundColor: opt.swatches[2] }}
-                            />
+                            <span className="w-3 h-3" style={{ backgroundColor: opt.swatches[1] }} />
+                            <span className="w-3 h-3" style={{ backgroundColor: opt.swatches[2] }} />
                           </div>
-                          <div className="font-mono text-[10px] font-bold text-[var(--sb-text)] truncate">
+                          <div className="font-telemetry text-[10px] font-bold text-[var(--sb-text)] truncate">
                             {opt.label}
                           </div>
                         </button>
@@ -220,148 +214,84 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                   </div>
                 </div>
 
-                <label className="block space-y-1.5">
-                  <div className="font-mono text-[var(--sb-text)]">{t('settingsLanguage')}</div>
-                  <select
-                    data-testid="settings-locale-select"
-                    value={locale}
-                    onChange={(e) => onUpdateSettings({ locale: e.target.value as LocaleId })}
-                    className="w-full rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] px-2.5 py-1.5 text-xs font-mono text-[var(--sb-accent)]"
-                  >
-                    {LOCALE_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <TacticalSelect<LocaleId>
+                  label={t('settingsLanguage')}
+                  dataTestId="settings-locale-select"
+                  value={locale}
+                  options={LOCALE_OPTIONS.map((opt) => ({ id: opt.id, label: opt.label }))}
+                  onChange={(id) => onUpdateSettings({ locale: id })}
+                />
 
-                <label className="block space-y-1.5">
-                  <div className="font-mono text-[var(--sb-text)]">{t('settingsMusicStyle')}</div>
-                  <select
-                    data-testid="settings-music-style"
-                    value={settings.musicStyle}
-                    onChange={(e) =>
-                      onUpdateSettings({ musicStyle: e.target.value as MusicStyleId })
-                    }
-                    className="w-full rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] px-2.5 py-1.5 text-xs font-mono text-[var(--sb-accent)]"
-                  >
-                    {musicStyleOptions.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <TacticalSelect<MusicStyleId>
+                  label={t('settingsMusicStyle')}
+                  dataTestId="settings-music-style"
+                  value={settings.musicStyle}
+                  options={musicStyleOptions}
+                  onChange={(id) => onUpdateSettings({ musicStyle: id })}
+                />
 
-                <label className="block space-y-1.5">
-                  <div className="flex justify-between font-mono">
-                    <span>{t('settingsMasterVolume')}</span>
-                    <span className="text-[var(--sb-accent)] tabular-nums">
-                      {Math.round(settings.masterVolume * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={Math.round(settings.masterVolume * 100)}
-                    onChange={(e) =>
-                      onUpdateSettings({ masterVolume: Number(e.target.value) / 100 })
-                    }
-                    className="w-full sb-range"
-                  />
-                </label>
+                <TacticalSlider
+                  label={t('settingsMasterVolume')}
+                  valueDisplay={`${Math.round(settings.masterVolume * 100)}%`}
+                  min={0}
+                  max={100}
+                  value={Math.round(settings.masterVolume * 100)}
+                  onChange={(val) => onUpdateSettings({ masterVolume: val / 100 })}
+                />
 
-                <label className="block space-y-1.5">
-                  <div className="flex justify-between font-mono">
-                    <span>{t('settingsSfxVolume')}</span>
-                    <span className="text-[var(--sb-accent)] tabular-nums">
-                      {Math.round(settings.sfxVolume * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={Math.round(settings.sfxVolume * 100)}
-                    onChange={(e) =>
-                      onUpdateSettings({ sfxVolume: Number(e.target.value) / 100 })
-                    }
-                    className="w-full sb-range"
-                  />
-                </label>
+                <TacticalSlider
+                  label={t('settingsSfxVolume')}
+                  valueDisplay={`${Math.round(settings.sfxVolume * 100)}%`}
+                  min={0}
+                  max={100}
+                  value={Math.round(settings.sfxVolume * 100)}
+                  onChange={(val) => onUpdateSettings({ sfxVolume: val / 100 })}
+                />
 
-                <label className="block space-y-1.5">
-                  <div className="flex justify-between font-mono">
-                    <span>{t('settingsMusicVolume')}</span>
-                    <span className="text-[var(--sb-accent)] tabular-nums">
-                      {Math.round(settings.musicVolume * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    data-testid="settings-music-volume"
-                    value={Math.round(settings.musicVolume * 100)}
-                    onChange={(e) =>
-                      onUpdateSettings({ musicVolume: Number(e.target.value) / 100 })
-                    }
-                    className="w-full sb-range"
-                  />
-                </label>
+                <TacticalSlider
+                  label={t('settingsMusicVolume')}
+                  valueDisplay={`${Math.round(settings.musicVolume * 100)}%`}
+                  dataTestId="settings-music-volume"
+                  min={0}
+                  max={100}
+                  value={Math.round(settings.musicVolume * 100)}
+                  onChange={(val) => onUpdateSettings({ musicVolume: val / 100 })}
+                />
 
-                <label className="block space-y-1.5">
-                  <div className="flex justify-between font-mono">
-                    <span>{t('settingsScreenShake')}</span>
-                    <span className="text-[var(--sb-accent)] tabular-nums">
-                      {settings.screenShakePct}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={settings.screenShakePct}
-                    onChange={(e) =>
-                      onUpdateSettings({ screenShakePct: Number(e.target.value) })
-                    }
-                    className="w-full sb-range"
-                  />
-                </label>
+                <TacticalSlider
+                  label={t('settingsScreenShake')}
+                  valueDisplay={`${settings.screenShakePct}%`}
+                  accentHex="#38bdf8"
+                  min={0}
+                  max={100}
+                  value={settings.screenShakePct}
+                  onChange={(val) => onUpdateSettings({ screenShakePct: val })}
+                />
 
-                <label className="block space-y-1.5">
-                  <div className="font-mono text-[var(--sb-text)]">{t('settingsTouchControls')}</div>
-                  <select
-                    data-testid="settings-touch-select"
-                    value={settings.touchControls}
-                    onChange={(e) =>
-                      onUpdateSettings({ touchControls: e.target.value as TouchControlsMode })
-                    }
-                    className="w-full rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] px-2.5 py-1.5 text-xs font-mono text-[var(--sb-accent)]"
-                  >
-                    <option value="auto">{t('touchAuto')}</option>
-                    <option value="always">{t('touchAlways')}</option>
-                    <option value="off">{t('touchOff')}</option>
-                  </select>
-                </label>
+                <TacticalSelect<TouchControlsMode>
+                  label={t('settingsTouchControls')}
+                  dataTestId="settings-touch-select"
+                  value={settings.touchControls}
+                  options={[
+                    { id: 'auto', label: t('touchAuto') },
+                    { id: 'always', label: t('touchAlways') },
+                    { id: 'off', label: t('touchOff') },
+                  ]}
+                  onChange={(mode) => onUpdateSettings({ touchControls: mode })}
+                />
 
-                <label className="block space-y-1.5">
-                  <div className="font-mono text-[var(--sb-text)]">{t('settingsRenderQuality')}</div>
-                  <select
-                    data-testid="settings-quality-select"
-                    value={settings.renderQuality}
-                    onChange={(e) =>
-                      onUpdateSettings({ renderQuality: e.target.value as RenderQualityMode })
-                    }
-                    className="w-full rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] px-2.5 py-1.5 text-xs font-mono text-[var(--sb-secondary)]"
-                  >
-                    <option value="auto">{t('qualityAuto')}</option>
-                    <option value="performance">{t('qualityPerf')}</option>
-                    <option value="crisp">{t('qualityCrisp')}</option>
-                  </select>
-                </label>
+                <TacticalSelect<RenderQualityMode>
+                  label={t('settingsRenderQuality')}
+                  dataTestId="settings-quality-select"
+                  accent="cyan"
+                  value={settings.renderQuality}
+                  options={[
+                    { id: 'auto', label: t('qualityAuto') },
+                    { id: 'performance', label: t('qualityPerf') },
+                    { id: 'crisp', label: t('qualityCrisp') },
+                  ]}
+                  onChange={(mode) => onUpdateSettings({ renderQuality: mode })}
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
@@ -378,20 +308,15 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                     ['showDecorations', t('settingsShowDecorations')],
                   ] as Array<[keyof GameSettings, string]>
                 ).map(([field, label]) => (
-                  <label
+                  <TacticalToggle
                     key={field}
-                    className="flex items-center justify-between p-2.5 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)]/80 cursor-pointer"
-                  >
-                    <span className="text-[var(--sb-text)]">{label}</span>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(settings[field])}
-                      onChange={(e) =>
-                        onUpdateSettings({ [field]: e.target.checked } as Partial<GameSettings>)
-                      }
-                      className="h-4 w-4 accent-[var(--sb-accent)]"
-                    />
-                  </label>
+                    label={label}
+                    accent={field === 'muted' ? 'rose' : 'amber'}
+                    checked={Boolean(settings[field])}
+                    onChange={(checked) =>
+                      onUpdateSettings({ [field]: checked } as Partial<GameSettings>)
+                    }
+                  />
                 ))}
               </div>
 
@@ -568,11 +493,11 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                     return (
                       <div
                         key={arch}
-                        className={`p-3 rounded-lg border flex items-start gap-3 ${
-                          seen ? 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)]' : 'border-[var(--sb-border)] bg-[var(--sb-bg)] opacity-75'
+                        className={`p-3 sb-plate sb-chamfer-sm flex items-start gap-3 ${
+                          seen ? '' : 'opacity-75'
                         }`}
                       >
-                        <div className="w-11 h-11 rounded border border-[var(--sb-border)] bg-[var(--sb-bg)] shrink-0 flex items-center justify-center overflow-hidden">
+                        <div className="w-11 h-11 border border-[var(--sb-border)] bg-[var(--sb-bg)] shrink-0 flex items-center justify-center overflow-hidden">
                           {src ? (
                             <img src={src} alt={bp.label} className="w-9 h-9 object-contain" />
                           ) : (
@@ -604,13 +529,13 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                     return (
                       <div
                         key={atk.id}
-                        className={`p-3 rounded-lg border flex items-start gap-2.5 ${
-                          seen ? 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)]' : 'border-[var(--sb-border)] bg-[var(--sb-bg)] opacity-75'
+                        className={`p-3 sb-plate sb-chamfer-sm flex items-start gap-2.5 ${
+                          seen ? '' : 'opacity-75'
                         }`}
                       >
-                        <div className="w-10 h-10 rounded border border-[var(--sb-border)] bg-[var(--sb-bg)] shrink-0 flex items-center justify-center overflow-hidden">
+                        <div className="w-10 h-10 border border-[var(--sb-border)] bg-[var(--sb-bg)] shrink-0 flex items-center justify-center overflow-hidden p-0.5">
                           {src ? (
-                            <img src={src} alt={atk.name} className="w-full h-full object-cover" />
+                            <img src={src} alt={atk.name} className="w-full h-full object-contain" />
                           ) : (
                             <span className="font-mono text-[9px] text-[var(--sb-text-muted)]">SDF</span>
                           )}
@@ -642,13 +567,13 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                     return (
                       <div
                         key={rec.id}
-                        className={`p-3 rounded-lg border flex items-start gap-3 ${
-                          seen ? 'border-purple-400/45 bg-purple-500/10' : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)]/75'
+                        className={`p-3 sb-plate sb-chamfer-sm flex items-start gap-3 ${
+                          seen ? 'border-purple-400/55 bg-purple-500/10' : 'opacity-80'
                         }`}
                       >
-                        <div className="w-11 h-11 rounded border border-[var(--sb-border)] bg-[var(--sb-bg)] shrink-0 flex items-center justify-center overflow-hidden">
+                        <div className="w-11 h-11 border border-[var(--sb-border)] bg-[var(--sb-bg)] shrink-0 flex items-center justify-center overflow-hidden p-0.5">
                           {src ? (
-                            <img src={src} alt={rec.name} className="w-full h-full object-cover" />
+                            <img src={src} alt={rec.name} className="w-full h-full object-contain" />
                           ) : (
                             <span className="font-mono text-[9px] text-[var(--sb-text-muted)]">EVO</span>
                           )}
@@ -679,9 +604,9 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                     return (
                       <div
                         key={op.id}
-                        className="p-3 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] flex items-start gap-3"
+                        className="p-3 sb-plate sb-chamfer-sm flex items-start gap-3"
                       >
-                        <div className="w-12 h-12 rounded border border-[var(--sb-border)] bg-[var(--sb-bg)] shrink-0 flex items-center justify-center overflow-hidden">
+                        <div className="w-12 h-12 border border-[var(--sb-border)] bg-[var(--sb-bg)] shrink-0 flex items-center justify-center overflow-hidden">
                           {src ? (
                             <img src={src} alt={op.name} className="w-full h-full object-cover" />
                           ) : (
@@ -721,10 +646,8 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                     return (
                       <div
                         key={ach.id}
-                        className={`p-2.5 rounded-lg border ${
-                          unlocked
-                            ? 'border-[var(--sb-accent)]/45 bg-[var(--sb-accent-soft)]'
-                            : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)]/70 opacity-70'
+                        className={`p-2.5 sb-plate sb-chamfer-sm ${
+                          unlocked ? 'sb-plate-accent' : 'opacity-75'
                         }`}
                       >
                         <div className="flex items-center justify-between mb-0.5">
@@ -846,8 +769,8 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
 
           {menu === 'credits' && (
             <div className="space-y-3 leading-relaxed text-[var(--sb-text-secondary)]">
-              <div className="p-3.5 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)]">
-                <div className="text-[var(--sb-accent)] font-mono font-bold mb-1">SIGNAL BREACHER</div>
+              <div className="p-3.5 sb-plate sb-chamfer-sm">
+                <div className="text-[var(--sb-accent)] font-display tracking-wider font-bold mb-1">SIGNAL BREACHER</div>
                 <p>
                   Arcade roguelite built on a pure TypeScript simulation, modular delivery/payload/modifier
                   combat, irreversible attack fusion, 240-slot zero-GC shard vacuum, Music Flow OST + SFX
@@ -863,16 +786,16 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
                 onStepTrack={onStepOstTrack}
                 onResumeAutoMood={onResumeAutoMood}
               />
-              <div className="p-3.5 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] font-mono text-[11px] space-y-1 text-[var(--sb-text-muted)]">
+              <div className="p-3.5 sb-plate sb-chamfer-sm font-telemetry text-[11px] space-y-1 text-[var(--sb-text-muted)]">
                 <div>Soundtrack &amp; SFX: Original 10-Track Score &amp; Weapon FX created with Google Music Flow</div>
                 <div>Logical Arena: 1280 x 720 (16:9 Aspect Locked) · 4 CV-Calibrated UI/GLSL Themes</div>
                 <div>Loadout Rules: 4 Active / 2 Passive Slots · Curated + Generic Hybrid Fusions</div>
-                <div>Cloud Envelope: Schema v2 (with v1 Refund Migration) · AppID 2910410</div>
+                <div>UI &amp; Art Chrome: 37 NanoBanana / Flow Sprites + 15 Titanium UI Chrome Plates</div>
               </div>
             </div>
           )}
         </div>
-      </div>
+      </TacticalModalFrame>
     </div>
   );
 };

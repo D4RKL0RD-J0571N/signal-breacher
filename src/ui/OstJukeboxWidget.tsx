@@ -28,7 +28,7 @@ export const OstJukeboxWidget: React.FC<OstJukeboxWidgetProps> = ({
   return (
     <div
       data-testid="ost-jukebox"
-      className="p-3 rounded-lg border border-[var(--sb-border-accent)] bg-[var(--sb-surface-alt)] space-y-2.5"
+      className="p-3 sb-plate sb-plate-accent sb-chamfer-sm space-y-2.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
@@ -49,7 +49,7 @@ export const OstJukeboxWidget: React.FC<OstJukeboxWidgetProps> = ({
             tabIndex={-1}
             data-testid="ost-prev-btn"
             onClick={() => onStepTrack(-1)}
-            className="px-2 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-elevated)] hover:border-[var(--sb-accent)] text-[var(--sb-text)] cursor-pointer"
+            className="px-2 py-1 sb-btn-tactical sb-chamfer-sm text-[11px] cursor-pointer"
           >
             PREV
           </button>
@@ -58,7 +58,7 @@ export const OstJukeboxWidget: React.FC<OstJukeboxWidgetProps> = ({
             tabIndex={-1}
             data-testid="ost-play-pause-btn"
             onClick={onTogglePlayPause}
-            className="px-2.5 py-1 rounded border border-[var(--sb-accent)] bg-[var(--sb-accent)] text-[var(--sb-accent-contrast)] font-bold cursor-pointer"
+            className="px-2.5 py-1 sb-btn-primary sb-chamfer-sm text-[11px] font-bold cursor-pointer"
           >
             {isPaused ? 'PLAY' : 'PAUSE'}
           </button>
@@ -67,7 +67,7 @@ export const OstJukeboxWidget: React.FC<OstJukeboxWidgetProps> = ({
             tabIndex={-1}
             data-testid="ost-next-btn"
             onClick={() => onStepTrack(1)}
-            className="px-2 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-elevated)] hover:border-[var(--sb-accent)] text-[var(--sb-text)] cursor-pointer"
+            className="px-2 py-1 sb-btn-tactical sb-chamfer-sm text-[11px] cursor-pointer"
           >
             NEXT
           </button>
@@ -99,7 +99,7 @@ export const OstJukeboxWidget: React.FC<OstJukeboxWidgetProps> = ({
               tabIndex={-1}
               data-testid={`ost-track-${track.id}`}
               onClick={() => onSelectTrack(track.id)}
-              className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded border text-left transition cursor-pointer ${
+              className={`flex items-center justify-between gap-2 px-2.5 py-1.5 sb-chamfer-sm border text-left transition cursor-pointer ${
                 selected
                   ? 'border-[var(--sb-accent)] bg-[var(--sb-accent-soft)] text-[var(--sb-accent)]'
                   : 'border-[var(--sb-border)] bg-[var(--sb-bg)]/85 text-[var(--sb-text-secondary)] hover:border-[var(--sb-border-strong)]'

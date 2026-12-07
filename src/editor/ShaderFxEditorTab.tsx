@@ -6,6 +6,7 @@ import {
   type ShaderPresetId,
 } from '../shaders/shaderConfig';
 import { THEME_OPTIONS, type ThemeId } from '../themes/themeRegistry';
+import { TacticalSlider } from '../ui/TacticalControls';
 
 interface ShaderFxEditorTabProps {
   themeId: ThemeId;
@@ -59,10 +60,8 @@ export const ShaderFxEditorTab: React.FC<ShaderFxEditorTabProps> = ({
               tabIndex={-1}
               data-testid={`studio-theme-${theme.id}`}
               onClick={() => onChangeThemeId(theme.id)}
-              className={`px-2.5 py-2 rounded-lg border font-mono text-[11px] font-bold cursor-pointer flex items-center justify-between gap-2 ${
-                themeId === theme.id
-                  ? 'border-[var(--sb-accent)] bg-[var(--sb-secondary-soft)] text-[var(--sb-accent)]'
-                  : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)] text-[var(--sb-text-secondary)] hover:border-[var(--sb-text-muted)]'
+              className={`px-2.5 py-2 sb-plate sb-chamfer-sm font-telemetry text-[11px] font-bold cursor-pointer flex items-center justify-between gap-2 ${
+                themeId === theme.id ? 'sb-plate-accent text-[var(--sb-accent)]' : 'text-[var(--sb-text-secondary)] hover:border-[var(--sb-text-muted)]'
               }`}
             >
               <span className="truncate">{theme.label}</span>
@@ -92,10 +91,10 @@ export const ShaderFxEditorTab: React.FC<ShaderFxEditorTabProps> = ({
               tabIndex={-1}
               data-testid={`shader-preset-${preset.id}`}
               onClick={() => onChangeShaderConfig({ ...SHADER_PRESETS[preset.id] })}
-              className={`px-3 py-2 rounded-lg border font-mono text-[11px] font-bold cursor-pointer ${
+              className={`px-3 py-2 sb-plate sb-chamfer-sm font-telemetry text-[11px] font-bold cursor-pointer ${
                 shaderConfig.presetId === preset.id
-                  ? 'border-[var(--sb-accent)] bg-[var(--sb-secondary-soft)] text-[var(--sb-accent)]'
-                  : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)] text-[var(--sb-text-secondary)] hover:border-[var(--sb-text-muted)]'
+                  ? 'sb-plate-cyan text-sky-300'
+                  : 'text-[var(--sb-text-secondary)] hover:border-[var(--sb-text-muted)]'
               }`}
             >
               {preset.label}
@@ -106,30 +105,23 @@ export const ShaderFxEditorTab: React.FC<ShaderFxEditorTabProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {SLIDER_FIELDS.map(({ key, label, min, max, step }) => (
-          <label
+          <TacticalSlider
             key={key}
-            className="block p-2.5 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] space-y-1.5"
-          >
-            <div className="flex justify-between font-mono text-[11px]">
-              <span className="text-[var(--sb-text)]">{label}</span>
-              <span className="text-[var(--sb-accent)] tabular-nums">{shaderConfig[key].toFixed(2)}</span>
-            </div>
-            <input
-              type="range"
-              min={min}
-              max={max}
-              step={step}
-              value={shaderConfig[key]}
-              onChange={(e) =>
-                onChangeShaderConfig({
-                  ...shaderConfig,
-                  presetId: 'custom',
-                  [key]: Number(e.target.value),
-                })
-              }
-              className="w-full sb-range"
-            />
-          </label>
+            label={label}
+            valueDisplay={shaderConfig[key].toFixed(2)}
+            accentHex={key === 'starfieldDensity' || key === 'glowBoost' ? '#38bdf8' : '#f59e0b'}
+            min={min}
+            max={max}
+            step={step}
+            value={shaderConfig[key]}
+            onChange={(val) =>
+              onChangeShaderConfig({
+                ...shaderConfig,
+                presetId: 'custom',
+                [key]: val,
+              })
+            }
+          />
         ))}
       </div>
     </div>

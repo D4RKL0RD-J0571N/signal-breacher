@@ -43,7 +43,7 @@ export const AssetEditorTab: React.FC<AssetEditorTabProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="p-3 rounded-lg border border-[var(--sb-border-accent)] bg-[var(--sb-surface-alt)] flex flex-wrap items-center justify-between gap-3">
+      <div className="p-3 sb-plate sb-plate-accent sb-chamfer-sm flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="font-mono text-[11px] font-bold text-[var(--sb-accent)] uppercase tracking-wider">
             Global Art Pipeline
@@ -58,7 +58,7 @@ export const AssetEditorTab: React.FC<AssetEditorTabProps> = ({
             tabIndex={-1}
             data-testid="studio-mode-sprites"
             onClick={() => onChangeArtMode('nanobanana_sprites')}
-            className={`px-3 py-1.5 rounded font-mono text-[11px] font-bold border cursor-pointer ${
+            className={`px-3 py-1.5 sb-chamfer-sm font-telemetry text-[11px] font-bold border cursor-pointer ${
               artMode === 'nanobanana_sprites'
                 ? 'border-[var(--sb-accent)] bg-[var(--sb-secondary-soft)] text-[var(--sb-accent)]'
                 : 'border-[var(--sb-border)] bg-[var(--sb-bg)] text-[var(--sb-text-muted)] hover:border-[var(--sb-text-muted)]'
@@ -71,7 +71,7 @@ export const AssetEditorTab: React.FC<AssetEditorTabProps> = ({
             tabIndex={-1}
             data-testid="studio-mode-sdf"
             onClick={() => onChangeArtMode('procedural_sdf')}
-            className={`px-3 py-1.5 rounded font-mono text-[11px] font-bold border cursor-pointer ${
+            className={`px-3 py-1.5 sb-chamfer-sm font-telemetry text-[11px] font-bold border cursor-pointer ${
               artMode === 'procedural_sdf'
                 ? 'border-[var(--sb-accent)] bg-[var(--sb-secondary-soft)] text-[var(--sb-accent)]'
                 : 'border-[var(--sb-border)] bg-[var(--sb-bg)] text-[var(--sb-text-muted)] hover:border-[var(--sb-text-muted)]'
@@ -91,7 +91,7 @@ export const AssetEditorTab: React.FC<AssetEditorTabProps> = ({
               tabIndex={-1}
               data-testid={`asset-cat-${cat}`}
               onClick={() => setCategory(cat)}
-              className={`px-2.5 py-1 rounded text-[11px] font-mono border cursor-pointer ${
+              className={`px-2.5 py-1 sb-chamfer-sm text-[11px] font-telemetry border cursor-pointer ${
                 category === cat
                   ? 'border-[var(--sb-accent)] bg-[var(--sb-secondary-soft)] text-[var(--sb-accent)]'
                   : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)] text-[var(--sb-text-secondary)] hover:border-[var(--sb-text-muted)]'
@@ -131,16 +131,16 @@ export const AssetEditorTab: React.FC<AssetEditorTabProps> = ({
             <div
               key={slot.id}
               data-testid={`asset-slot-${slot.id}`}
-              className={`p-2.5 rounded-lg border flex flex-col gap-2 ${
+              className={`p-2.5 sb-plate sb-chamfer-sm flex flex-col gap-2 ${
                 isDisabled
-                  ? 'border-[var(--sb-border)] bg-[var(--sb-bg)] opacity-75'
+                  ? 'opacity-75'
                   : customUrl
-                    ? 'border-[var(--sb-accent)] bg-[var(--sb-secondary-soft)]'
-                    : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)]'
+                    ? 'sb-plate-accent'
+                    : ''
               }`}
             >
               <div className="flex items-start gap-2.5">
-                <div className="w-12 h-12 rounded border border-[var(--sb-border)] bg-[var(--sb-bg)] shrink-0 flex items-center justify-center overflow-hidden">
+                <div className="w-12 h-12 border border-[var(--sb-border)] bg-[var(--sb-bg)] shrink-0 flex items-center justify-center overflow-hidden p-0.5">
                   {activeSrc && !isDisabled ? (
                     <img src={activeSrc} alt={slot.label} className="w-11 h-11 object-contain" />
                   ) : (

@@ -92,6 +92,7 @@ import {
   IconVolumeOff,
   IconVolumeOn,
 } from './TacticalIcons';
+import { UI_CHROME_PATHS } from './TacticalControls';
 import { TacticalRadarMinimap } from './TacticalRadarMinimap';
 import { TacticalSkillTreeModal } from './TacticalSkillTreeModal';
 import { TouchHudControls } from './TouchHudControls';
@@ -1292,54 +1293,58 @@ export const SignalBreacherApp: React.FC = () => {
           <>
             <div className="absolute inset-x-0 top-0 z-20 pointer-events-none px-2.5 sm:px-3.5 pt-2">
               <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2">
-                {/* Top-Left Telemetry Wing: Sector, Level & XP Conduit */}
+                {/* Top-Left Telemetry Wing: Google Flow Winged Sector & XP Badge */}
                 <div className="min-w-0 flex items-start gap-2">
-                  <div className="sb-plate sb-chamfer px-2.5 sm:px-3 py-1.5 flex flex-col gap-1 min-w-[148px] sm:min-w-[196px]">
-                    <div className="flex items-center justify-between gap-2">
+                  <div
+                    className={`relative shrink-0 drop-shadow-[0_6px_16px_rgba(0,0,0,0.75)] ${
+                      compactHud ? 'w-[178px] h-[85px]' : 'w-[228px] h-[108px]'
+                    }`}
+                  >
+                    <img
+                      src={UI_CHROME_PATHS.sectorBadge}
+                      alt=""
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 w-full h-full object-fill select-none"
+                    />
+                    <div className="absolute left-[26%] right-[19.5%] top-[24%] bottom-[22%] flex flex-col justify-center gap-1 px-1">
                       <div
                         data-testid="hud-stage-badge"
-                        className="font-display text-[11px] sm:text-xs font-bold tracking-[0.12em] text-slate-100 uppercase tabular-nums flex items-center gap-1.5"
+                        className="font-display text-[10px] sm:text-[11px] font-extrabold tracking-[0.1em] text-slate-100 uppercase tabular-nums flex items-center justify-between gap-1 leading-none"
                       >
                         <span className="text-amber-400">
                           S{String(hud.stageNumber).padStart(2, '0')}
                           {hud.gameMode === 'free_roam' ? '∞' : '/06'}
                         </span>
-                        <span className="text-slate-500">·</span>
                         <span>LVL {hud.runLevel}</span>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        {hud.companion && !compactHud && (
-                          <span
-                            data-testid="hud-companion-badge"
-                            className="font-telemetry text-[10px] text-sky-300 tracking-wide"
-                          >
-                            MK.{hud.companion.level}
-                          </span>
-                        )}
+                      <div className="flex items-center justify-between gap-1 leading-none">
+                        <span className="font-telemetry text-[8.5px] sm:text-[9px] text-slate-300 tabular-nums truncate">
+                          {hud.companion && !compactHud ? (
+                            <span data-testid="hud-companion-badge" className="text-sky-300">
+                              MK.{hud.companion.level}
+                            </span>
+                          ) : (
+                            'AEGIS-9'
+                          )}
+                          {' · XP '}
+                          {Math.min(100, Math.round((hud.runXp / Math.max(1, hud.xpToNext)) * 100))}%
+                        </span>
                         {hud.combo > 1 && (
-                          <span className="px-1.5 py-0.2 bg-purple-500/25 border border-purple-400/55 text-purple-200 font-display text-[10px] font-bold tracking-wider tabular-nums">
+                          <span className="px-1 bg-purple-500/28 border border-purple-400/60 text-purple-200 font-display text-[8.5px] sm:text-[9px] font-bold tracking-wider tabular-nums shrink-0">
                             {hud.combo}×
                           </span>
                         )}
                       </div>
                     </div>
 
-                    {/* XP Conduit Bar */}
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-display text-[9px] font-bold tracking-[0.14em] text-slate-400">
-                        XP
-                      </span>
-                      <div className="flex-1 h-1.5 bg-slate-950/90 border border-slate-700/60 overflow-hidden">
-                        <div
-                          className="h-full bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-200 transition-all duration-150"
-                          style={{
-                            width: `${Math.min(100, Math.round((hud.runXp / Math.max(1, hud.xpToNext)) * 100))}%`,
-                          }}
-                        />
-                      </div>
-                      <span className="font-telemetry text-[9px] text-slate-400 tabular-nums">
-                        {Math.min(100, Math.round((hud.runXp / Math.max(1, hud.xpToNext)) * 100))}%
-                      </span>
+                    {/* Recessed Bottom Slot XP Conduit */}
+                    <div className="absolute left-[30.2%] right-[29.2%] top-[79.2%] h-[4.6%] bg-slate-950/95 overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-200 shadow-[0_0_8px_rgba(245,158,11,0.85)] transition-all duration-150"
+                        style={{
+                          width: `${Math.min(100, Math.round((hud.runXp / Math.max(1, hud.xpToNext)) * 100))}%`,
+                        }}
+                      />
                     </div>
                   </div>
 

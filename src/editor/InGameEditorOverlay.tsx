@@ -6,6 +6,7 @@ import type { DecorationKind, DecorationProp } from '../decorations/decorationRe
 import { useI18n } from '../i18n/i18n';
 import type { ShaderConfig } from '../shaders/shaderConfig';
 import type { ThemeId } from '../themes/themeRegistry';
+import { TacticalActionButton, TacticalModalFrame } from '../ui/TacticalControls';
 import { AssetEditorTab } from './AssetEditorTab';
 import { DecorationEditorTab } from './DecorationEditorTab';
 import { SandboxAudioTab } from './SandboxAudioTab';
@@ -98,11 +99,13 @@ export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
       data-testid="studio-editor-overlay"
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="w-full max-w-4xl max-h-[92%] flex flex-col rounded-xl border border-[var(--sb-border-accent)] bg-[var(--sb-surface)] shadow-2xl overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 py-2.5 sm:py-3 border-b border-[var(--sb-border)] bg-[var(--sb-bg)]">
+      <TacticalModalFrame maxWidthClass="max-w-4xl" accent="amber">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 py-2.5 sm:py-3 border-b border-slate-700/70 bg-slate-950/85">
           <div>
-            <h2 className="text-base font-bold font-mono text-[var(--sb-accent)]">{t('studioTitle')}</h2>
-            <p className="text-xs text-[var(--sb-text-muted)]">{t('studioSubtitle')}</p>
+            <h2 className="font-display text-sm sm:text-base font-extrabold tracking-[0.14em] uppercase text-[var(--sb-accent)]">
+              {t('studioTitle')}
+            </h2>
+            <p className="text-[11px] font-ui text-[var(--sb-text-muted)]">{t('studioSubtitle')}</p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {tabs.map((item) => (
@@ -112,7 +115,7 @@ export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
                 tabIndex={-1}
                 data-testid={`studio-tab-${item.id}`}
                 onClick={() => setTab(item.id)}
-                className={`px-2.5 py-1.5 rounded border font-mono text-xs font-semibold cursor-pointer ${
+                className={`sb-chamfer-sm px-2.5 py-1.5 border font-display text-[11px] font-bold tracking-wider uppercase cursor-pointer ${
                   tab === item.id
                     ? 'border-[var(--sb-accent)] bg-[var(--sb-secondary-soft)] text-[var(--sb-accent)]'
                     : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)] text-[var(--sb-text-secondary)] hover:border-[var(--sb-text-muted)]'
@@ -121,15 +124,14 @@ export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
                 {item.label}
               </button>
             ))}
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="studio-close-btn"
+            <TacticalActionButton
+              variant="tactical"
+              dataTestId="studio-close-btn"
               onClick={onClose}
-              className="ml-1 px-3 py-1.5 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-accent)] text-[var(--sb-text)] text-xs font-mono cursor-pointer"
+              className="ml-1 text-[11px] py-1 px-3"
             >
               {t('menuClose')}
-            </button>
+            </TacticalActionButton>
           </div>
         </div>
 
@@ -251,7 +253,7 @@ export const InGameEditorOverlay: React.FC<InGameEditorOverlayProps> = ({
             </div>
           </div>
         </div>
-      </div>
+      </TacticalModalFrame>
     </div>
   );
 };

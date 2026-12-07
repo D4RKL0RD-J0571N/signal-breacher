@@ -16,6 +16,11 @@ import {
 import type { HudSnapshot } from '../engine/signalBreacherEngine';
 import { useI18n } from '../i18n/i18n';
 import { IconFusion } from './TacticalIcons';
+import {
+  TacticalActionButton,
+  TacticalHoloCard,
+  TacticalModalFrame,
+} from './TacticalControls';
 
 interface LevelChoiceModalProps {
   hud: HudSnapshot;
@@ -51,7 +56,8 @@ export const LevelChoiceModal: React.FC<LevelChoiceModalProps> = ({
         data-testid="replacement-modal"
         onPointerDown={(e) => e.stopPropagation()}
       >
-        <div className="w-full max-w-xl max-h-[94%] overflow-y-auto sb-scroll sb-modal-frame sb-chamfer-lg sb-corner-marks p-4 sm:p-5">
+        <TacticalModalFrame maxWidthClass="max-w-xl" accent="rose">
+          <div className="overflow-y-auto sb-scroll p-4 sm:p-5">
           <div className="font-telemetry text-[10px] uppercase tracking-[0.2em] text-amber-400 mb-1">
             HARDPOINTS FULL ({hud.activeAttacks.length}/{hud.maxActiveSlots} BAYS)
           </div>
@@ -131,7 +137,8 @@ export const LevelChoiceModal: React.FC<LevelChoiceModalProps> = ({
               Back to Choices
             </button>
           </div>
-        </div>
+          </div>
+        </TacticalModalFrame>
       </div>
     );
   }
@@ -144,7 +151,8 @@ export const LevelChoiceModal: React.FC<LevelChoiceModalProps> = ({
       data-testid="level-choice-modal"
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="w-full max-w-3xl max-h-[94%] overflow-y-auto sb-scroll sb-modal-frame sb-chamfer-lg sb-corner-marks p-4 sm:p-5">
+      <TacticalModalFrame maxWidthClass="max-w-3xl" accent="amber">
+        <div className="overflow-y-auto sb-scroll p-4 sm:p-5">
         {/* Aerospace Header Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/70 pb-3 mb-3">
           <div>
@@ -262,20 +270,12 @@ export const LevelChoiceModal: React.FC<LevelChoiceModalProps> = ({
                 }));
 
             return (
-              <button
+              <TacticalHoloCard
                 key={offer.offerId}
-                type="button"
-                tabIndex={-1}
-                data-testid={`choice-card-${idx}`}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onSelectOffer(offer.offerId);
-                }}
-                style={{
-                  borderColor: `${offer.accentHex}55`,
-                  boxShadow: `inset 0 2px 0 ${offer.accentHex}, 0 10px 24px rgba(0,0,0,0.55)`,
-                }}
-                className="group text-left flex flex-col justify-between p-3.5 sb-plate sb-chamfer hover:brightness-115 transition cursor-pointer min-h-[152px]"
+                dataTestId={`choice-card-${idx}`}
+                accentHex={offer.accentHex}
+                onClick={() => onSelectOffer(offer.offerId)}
+                className="min-h-[168px]"
               >
                 <div>
                   <div className="flex items-center justify-between text-[10px] font-telemetry uppercase tracking-wider mb-2">
@@ -328,11 +328,12 @@ export const LevelChoiceModal: React.FC<LevelChoiceModalProps> = ({
                   </span>
                   {offer.tradeOff}
                 </div>
-              </button>
+              </TacticalHoloCard>
             );
           })}
         </div>
-      </div>
+        </div>
+      </TacticalModalFrame>
     </div>
   );
 };
@@ -406,7 +407,8 @@ export const FusionLabModal: React.FC<FusionLabModalProps> = ({
       data-testid="fusion-lab-modal"
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="w-full max-w-2xl max-h-[94%] overflow-y-auto sb-scroll sb-modal-frame sb-chamfer-lg sb-corner-marks border-purple-400/55 p-4 sm:p-5">
+      <TacticalModalFrame maxWidthClass="max-w-2xl" accent="purple">
+        <div className="overflow-y-auto sb-scroll p-4 sm:p-5">
         <div className="flex items-center justify-between border-b border-slate-700/70 pb-3 mb-3">
           <div>
             <div className="font-telemetry text-[10px] uppercase tracking-[0.2em] text-purple-300">
@@ -416,18 +418,14 @@ export const FusionLabModal: React.FC<FusionLabModalProps> = ({
               {t('fusionTitle')}
             </h2>
           </div>
-          <button
-            type="button"
-            tabIndex={-1}
-            data-testid="fusion-close-btn"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onClose();
-            }}
-            className="sb-btn-tactical sb-chamfer-sm px-3 py-1 font-display text-xs font-bold tracking-wider uppercase cursor-pointer"
+          <TacticalActionButton
+            variant="tactical"
+            dataTestId="fusion-close-btn"
+            onClick={onClose}
+            className="text-xs py-1 px-3"
           >
             {t('fusionClose')}
-          </button>
+          </TacticalActionButton>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3">
@@ -574,13 +572,11 @@ export const FusionLabModal: React.FC<FusionLabModalProps> = ({
 
         <div className="flex items-center justify-between gap-2">
           <div className="text-xs font-telemetry text-rose-400">{errorMsg ?? ''}</div>
-          <button
-            type="button"
-            tabIndex={-1}
+          <TacticalActionButton
+            variant="primary"
             disabled={!preview.ok}
-            data-testid="fusion-confirm-btn"
-            onClick={(e) => {
-              e.currentTarget.blur();
+            dataTestId="fusion-confirm-btn"
+            onClick={() => {
               const res = onConfirmFusion(slotA, slotB);
               if (!res.ok) {
                 setErrorMsg(res.reason ?? 'Fusion failed.');
@@ -588,16 +584,13 @@ export const FusionLabModal: React.FC<FusionLabModalProps> = ({
                 onClose();
               }
             }}
-            className={`sb-chamfer-sm px-5 py-2 font-display font-extrabold text-xs tracking-[0.14em] uppercase transition ${
-              preview.ok
-                ? 'bg-purple-400 hover:bg-purple-300 text-slate-950 shadow-[0_0_16px_rgba(192,132,252,0.4)] cursor-pointer'
-                : 'bg-slate-900 border border-slate-700 text-slate-500 cursor-not-allowed'
-            }`}
+            className="text-xs py-1.5 px-5"
           >
             {t('fusionExecute')}
-          </button>
+          </TacticalActionButton>
         </div>
-      </div>
+        </div>
+      </TacticalModalFrame>
     </div>
   );
 };

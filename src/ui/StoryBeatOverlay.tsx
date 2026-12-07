@@ -2,6 +2,7 @@ import React from 'react';
 import type { ArtRenderMode, AssetSlotId } from '../assets/assetPackRegistry';
 import type { StoryBeatState } from '../domain/storyContent';
 import { useI18n } from '../i18n/i18n';
+import { TacticalActionButton, UI_CHROME_PATHS } from './TacticalControls';
 
 interface StoryBeatOverlayProps {
   storyBeat: StoryBeatState;
@@ -18,7 +19,7 @@ function formatTouchAwareLabel(label: string, showKeyboardHints: boolean): strin
 }
 
 /**
- * Interactive skippable tactical radio transmission modal shown between Sector waves.
+ * Interactive skippable tactical radio transmission deck framed by `ui_comms_panel.png`.
  */
 export const StoryBeatOverlay: React.FC<StoryBeatOverlayProps> = ({
   storyBeat,
@@ -38,28 +39,28 @@ export const StoryBeatOverlay: React.FC<StoryBeatOverlayProps> = ({
 
   return (
     <div
-      className="absolute inset-0 z-30 flex items-end justify-center p-2.5 sm:px-4 sm:pb-10 select-none"
-      style={{ backgroundColor: 'color-mix(in srgb, var(--sb-bg) 58%, transparent)' }}
+      className="absolute inset-0 z-30 flex items-end justify-center p-2 sm:px-4 sm:pb-6 select-none"
+      style={{ backgroundColor: 'color-mix(in srgb, var(--sb-bg) 64%, transparent)' }}
       data-testid="story-beat-overlay"
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div
-        className="w-full max-w-2xl max-h-[88%] overflow-y-auto sb-scroll rounded-xl border bg-[var(--sb-surface)] p-3 sm:p-4 shadow-2xl"
-        style={{ borderColor: `${line.accentHex}70` }}
-      >
-        <div className="flex items-center justify-between gap-2 mb-2 border-b border-[var(--sb-border)] pb-1.5">
-          <div className="text-[11px] font-mono uppercase tracking-[0.16em] text-[var(--sb-accent)]">
+      <div className="w-full max-w-[660px] max-h-[92%] flex flex-col gap-2">
+        {/* Transmission header strip */}
+        <div className="sb-plate sb-chamfer-sm px-3 py-1.5 flex items-center justify-between gap-2">
+          <div className="font-display text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--sb-accent)] truncate">
             {storyBeat.title}
           </div>
-          <div className="text-[11px] font-mono text-[var(--sb-text-muted)] tabular-nums">
+          <div className="font-telemetry text-[11px] text-[var(--sb-text-muted)] tabular-nums shrink-0">
             COMMS {storyBeat.lineIndex + 1}/{storyBeat.lines.length}
           </div>
         </div>
 
-        <div className="flex items-start gap-3">
+        {/* Machined Dual-Window Google Flow Comms Panel (`ui_comms_panel.png` 1024x390) */}
+        <div className="relative w-full aspect-[1024/390] min-h-[168px] drop-shadow-[0_18px_36px_rgba(0,0,0,0.85)]">
+          {/* Left Portrait Hollow Dock */}
           <div
-            className="w-12 h-12 sm:w-16 sm:h-16 rounded-lg border bg-[var(--sb-bg)] shrink-0 flex items-center justify-center overflow-hidden"
-            style={{ borderColor: `${line.accentHex}66` }}
+            className="absolute left-[10.8%] top-[14.5%] w-[21%] h-[70.5%] bg-[#05080f] flex items-center justify-center overflow-hidden"
+            style={{ boxShadow: `inset 0 0 18px ${line.accentHex}30` }}
           >
             {portraitSrc ? (
               <img
@@ -68,7 +69,7 @@ export const StoryBeatOverlay: React.FC<StoryBeatOverlayProps> = ({
                 className="w-full h-full object-cover"
               />
             ) : (
-              <svg viewBox="0 0 36 36" className="w-9 h-9" aria-hidden="true">
+              <svg viewBox="0 0 36 36" className="w-11 h-11" aria-hidden="true">
                 <polygon
                   points="18,3 31,10.5 31,25.5 18,33 5,25.5 5,10.5"
                   fill="none"
@@ -80,42 +81,45 @@ export const StoryBeatOverlay: React.FC<StoryBeatOverlayProps> = ({
             )}
           </div>
 
-          <div className="flex-1 min-w-0">
+          {/* Right Dialogue Hollow Viewport */}
+          <div className="absolute left-[34.6%] right-[10.4%] top-[16.5%] bottom-[16.5%] bg-[#060a12]/94 px-3 sm:px-4 py-2 overflow-y-auto sb-scroll flex flex-col justify-center">
             <div
-              className="text-xs font-mono font-bold tracking-wider mb-1"
+              className="font-display text-[11px] sm:text-xs font-extrabold tracking-[0.14em] uppercase mb-1"
               style={{ color: line.accentHex }}
             >
               {line.callsign}
             </div>
-            <p className="text-sm leading-relaxed text-[var(--sb-text)]">{line.text}</p>
+            <p className="font-ui text-xs sm:text-sm leading-relaxed text-[var(--sb-text)]">
+              {line.text}
+            </p>
           </div>
+
+          <img
+            src={UI_CHROME_PATHS.commsPanel}
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none relative z-10 w-full h-full object-fill select-none"
+          />
         </div>
 
-        <div className="mt-3.5 flex items-center justify-end gap-2">
-          <button
-            type="button"
-            tabIndex={-1}
-            data-testid="story-skip-btn"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onSkip();
-            }}
-            className="px-3 py-1.5 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-text-muted)] text-[var(--sb-text-secondary)] font-mono text-xs cursor-pointer"
+        {/* Controls Footer */}
+        <div className="flex items-center justify-end gap-2">
+          <TacticalActionButton
+            variant="tactical"
+            dataTestId="story-skip-btn"
+            onClick={onSkip}
+            className="text-xs py-1 px-3"
           >
             {formatTouchAwareLabel(t('storySkip'), showKeyboardHints)}
-          </button>
-          <button
-            type="button"
-            tabIndex={-1}
-            data-testid="story-next-btn"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onAdvance();
-            }}
-            className="px-4 py-1.5 rounded-lg bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] text-[var(--sb-accent-contrast)] font-bold text-xs cursor-pointer"
+          </TacticalActionButton>
+          <TacticalActionButton
+            variant="primary"
+            dataTestId="story-next-btn"
+            onClick={onAdvance}
+            className="text-xs py-1 px-4"
           >
             {formatTouchAwareLabel(isLastLine ? t('storyEngage') : t('storyNext'), showKeyboardHints)}
-          </button>
+          </TacticalActionButton>
         </div>
       </div>
     </div>

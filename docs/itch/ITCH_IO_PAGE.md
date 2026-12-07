@@ -13,7 +13,7 @@
 - **Media Assets:**
   - **Cover Image (`630×500`):** `docs/itch/cover-630x500.png`
   - **Header Banner (`960×240`):** `docs/itch/banner-960x240.png`
-  - **Storefront Screenshots:** `docs/images/screen-title.png`, `docs/images/screen-combat.png`, `docs/images/screen-sector-pan.png`, `docs/images/screen-skill-tree.png`, `docs/images/screen-android-touch.png`
+  - **Storefront Screenshots:** `docs/images/screen-title.png`, `docs/images/screen-combat.png`, `docs/images/screen-level-cards.png`, `docs/images/screen-comms.png`, `docs/images/screen-settings.png`, `docs/images/screen-sector-pan.png`, `docs/images/screen-skill-tree.png`, `docs/images/screen-android-touch.png`
 
 ---
 
@@ -28,7 +28,7 @@ Pan and zoom freely across the sector using your **Live Sector Radar**, sweep **
 - **Free Deep Void Camera & Interactive Sector Radar:** Pan anywhere past AEGIS-9 with **WASD / Arrows**, **Right/Middle-Click Drag**, **Edge-Scroll**, or by clicking/dragging the glowing **Sector Radar** (`0.40x–2.0x` zoom, `C` / `Home` Core recenter, off-screen threat & base chevrons).
 - **Galaga & Astro-Avenger Armada AI:** Enemy waves swoop in and hold synchronized **Crescents**, **V-Wedges**, **Broadside Phalanxes**, and **Sniper Screens**, firing readable plasma volleys from Sector 1 onward while launching curving swoop-and-return attack runs.
 - **Shard-Controlled XP & 28-Node Skill Tree:** Absorb Data Shards to pace your own level-ups, earning **+1 SP** per level across 4 tactical branches (`Citadel`, `Arsenal`, `Reactor`, `Recon`) alongside the permanent **20-Node Radial Research Lattice**.
-- **Hard-Sci-Fi Orbital Command UI & Supersampling:** Bespoke brushed-titanium HUD chrome, 37 upgraded high-res sprites, live **`SPR` ↔ `SDF`** pipeline switcher, desktop **SSAA Supersampling (`1.5×–2.5×`)**, and **Endless Free Roam Customizer** (`2..99` bays & effects).
+- **Hard-Sci-Fi Orbital Command UI & 15-Plate Titanium Chrome:** Bespoke brushed-titanium HUD bezels, holocard draft frames, hardware calibration sliders, toggle switches, chevron dropdowns, dual-window comms console, remastered Google Flow portraits & transparent weapon sprites, live **`SPR` ↔ `SDF`** pipeline switcher, desktop **SSAA Supersampling (`1.5×–2.5×`)**, and **Endless Free Roam Customizer** (`2..99` bays & effects).
 - **10-Track Music Flow OST, 4-Tab Studio & 4 Languages (`EN/ES/FR/DE`):** Dynamic soundtrack + 20 sliced SFX/stingers + 3 synth modes, live asset/prop/shader modding (`Mod Pack v2`), and FNV-1a Cloud Save v2.
 
 ### Controls

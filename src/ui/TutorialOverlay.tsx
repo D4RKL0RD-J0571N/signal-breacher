@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useI18n } from '../i18n/i18n';
 import type { TranslationDictionary } from '../i18n/types';
+import { TacticalActionButton, TacticalModalFrame } from './TacticalControls';
 
 interface TutorialOverlayProps {
   onComplete: () => void;
@@ -65,74 +66,70 @@ export const TutorialOverlay: React.FC<TutorialOverlayProps> = ({ onComplete }) 
 
   return (
     <div
-      className="absolute inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-[2px] p-3 select-none"
+      className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/84 backdrop-blur-[3px] p-3 select-none"
       data-testid="tutorial-overlay"
     >
-      <div className="w-full max-w-md rounded-xl border border-[var(--sb-accent)]/45 bg-[var(--sb-surface)] p-5 shadow-2xl space-y-4 text-center">
-        <div className="flex items-center justify-between text-[11px] font-mono">
-          <span style={{ color: current.accent }} className="font-bold tracking-wider">
-            {t('tutorialBadge', { step: stepIdx + 1 })}
-          </span>
-          <button
-            type="button"
-            tabIndex={-1}
-            data-testid="tutorial-skip-btn"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onComplete();
-            }}
-            className="px-2 py-0.5 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-text-muted)] text-[var(--sb-text-secondary)] cursor-pointer"
-          >
-            {t('tutorialSkip')}
-          </button>
-        </div>
-
-        <div className="flex justify-center py-2 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-bg)]">
-          {renderStepIllustration(stepIdx, current.accent)}
-        </div>
-
-        <div className="space-y-1.5">
-          <h3 className="text-base sm:text-lg font-bold text-[var(--sb-text)]">
-            {t(current.titleKey)}
-          </h3>
-          <p className="text-xs sm:text-sm text-[var(--sb-text-secondary)] leading-relaxed">
-            {t(current.descKey)}
-          </p>
-        </div>
-
-        <div className="flex items-center justify-between pt-2">
-          <div className="flex items-center gap-1.5">
-            {STEPS.map((_, idx) => (
-              <button
-                key={idx}
-                type="button"
-                tabIndex={-1}
-                aria-label={`Step ${idx + 1}`}
-                onClick={() => setStepIdx(idx)}
-                className="h-2 rounded-full transition-all cursor-pointer"
-                style={{
-                  width: idx === stepIdx ? 20 : 8,
-                  backgroundColor: idx === stepIdx ? current.accent : 'var(--sb-border-strong)',
-                }}
-              />
-            ))}
+      <TacticalModalFrame maxWidthClass="max-w-md" accent="amber">
+        <div className="p-4 sm:p-5 space-y-4 text-center">
+          <div className="flex items-center justify-between text-[11px] font-telemetry">
+            <span style={{ color: current.accent }} className="font-bold tracking-wider uppercase">
+              {t('tutorialBadge', { step: stepIdx + 1 })}
+            </span>
+            <TacticalActionButton
+              variant="tactical"
+              dataTestId="tutorial-skip-btn"
+              onClick={onComplete}
+              className="text-[10px] py-0.5 px-2.5"
+            >
+              {t('tutorialSkip')}
+            </TacticalActionButton>
           </div>
 
-          <button
-            type="button"
-            tabIndex={-1}
-            data-testid="tutorial-next-btn"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              if (isLast) onComplete();
-              else setStepIdx((s) => s + 1);
-            }}
-            className="px-5 py-2 rounded-lg bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] text-[var(--sb-accent-contrast)] font-bold text-xs sm:text-sm cursor-pointer"
-          >
-            {isLast ? t('tutorialDone') : t('tutorialNext')}
-          </button>
+          <div className="flex justify-center py-2 sb-plate sb-chamfer-sm bg-[#060911]">
+            {renderStepIllustration(stepIdx, current.accent)}
+          </div>
+
+          <div className="space-y-1.5">
+            <h3 className="font-display text-base sm:text-lg font-extrabold tracking-wide uppercase text-[var(--sb-text)]">
+              {t(current.titleKey)}
+            </h3>
+            <p className="font-ui text-xs sm:text-sm text-[var(--sb-text-secondary)] leading-relaxed">
+              {t(current.descKey)}
+            </p>
+          </div>
+
+          <div className="flex items-center justify-between pt-2">
+            <div className="flex items-center gap-1.5">
+              {STEPS.map((_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  tabIndex={-1}
+                  aria-label={`Step ${idx + 1}`}
+                  onClick={() => setStepIdx(idx)}
+                  className="h-2 transition-all cursor-pointer"
+                  style={{
+                    width: idx === stepIdx ? 20 : 8,
+                    backgroundColor: idx === stepIdx ? current.accent : 'var(--sb-border-strong)',
+                  }}
+                />
+              ))}
+            </div>
+
+            <TacticalActionButton
+              variant="primary"
+              dataTestId="tutorial-next-btn"
+              onClick={() => {
+                if (isLast) onComplete();
+                else setStepIdx((s) => s + 1);
+              }}
+              className="text-xs sm:text-sm py-1.5 px-5"
+            >
+              {isLast ? t('tutorialDone') : t('tutorialNext')}
+            </TacticalActionButton>
+          </div>
         </div>
-      </div>
+      </TacticalModalFrame>
     </div>
   );
 };

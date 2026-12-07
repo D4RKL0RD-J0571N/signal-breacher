@@ -20,6 +20,11 @@ import {
   IconSliders,
   IconStudio,
 } from './TacticalIcons';
+import {
+  TacticalActionButton,
+  TacticalModalFrame,
+  TacticalToggle,
+} from './TacticalControls';
 
 export type ShellMenuKind = 'settings' | 'controls' | 'codex' | 'cloud' | 'credits';
 
@@ -221,49 +226,37 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
 
           {/* Primary Launch Action Deck */}
           <div className="flex flex-wrap items-center gap-2.5 w-full">
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="start-breach-btn"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onStartRun();
-              }}
-              className="sb-btn-primary sb-chamfer px-6 sm:px-8 py-2.5 sm:py-3 font-display text-sm sm:text-base font-extrabold tracking-[0.14em] uppercase cursor-pointer inline-flex items-center gap-2"
+            <TacticalActionButton
+              variant="primary"
+              dataTestId="start-breach-btn"
+              onClick={onStartRun}
+              className="px-6 sm:px-8 py-2.5 sm:py-3 text-sm sm:text-base"
             >
               <IconShieldCore size={17} />
               <span>{t('titleEnterBreach', { run: hud.runNumber + 1 })}</span>
-            </button>
+            </TacticalActionButton>
 
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="title-upgrade-tree-btn"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onOpenUpgradeTree();
-              }}
-              className="sb-btn-tactical sb-plate-cyan sb-chamfer px-4 sm:px-5 py-2.5 sm:py-3 font-display text-xs sm:text-sm font-bold tracking-[0.1em] uppercase text-sky-300 hover:text-sky-100 cursor-pointer inline-flex items-center gap-2"
+            <TacticalActionButton
+              variant="tactical"
+              dataTestId="title-upgrade-tree-btn"
+              onClick={onOpenUpgradeTree}
+              className="px-4 sm:px-5 py-2.5 sm:py-3 text-xs sm:text-sm text-sky-300 hover:text-sky-100"
             >
               <IconSkillTree size={15} />
               <span>{t('titleResearchLattice', { count: hud.unlockedNodes })}</span>
-            </button>
+            </TacticalActionButton>
           </div>
 
           {/* Overdrive Difficulty Protocol Strip */}
           <div className="flex items-center gap-2 text-[11px] font-telemetry">
             {hud.researchProfile.overdriveUnlocked ? (
-              <label className="sb-plate sb-chamfer-sm px-3 py-1.5 flex items-center gap-2 border-rose-500/45 text-rose-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={hud.overdriveEnabled}
-                  onChange={(e) => onToggleOverdrive(e.target.checked)}
-                  className="accent-rose-500"
-                />
-                <span className="font-display tracking-wider uppercase font-bold">
-                  {hud.overdriveEnabled ? t('titleOverdriveActive') : t('titleOverdriveEnable')}
-                </span>
-              </label>
+              <TacticalToggle
+                compact
+                accent="rose"
+                label={hud.overdriveEnabled ? t('titleOverdriveActive') : t('titleOverdriveEnable')}
+                checked={hud.overdriveEnabled}
+                onChange={onToggleOverdrive}
+              />
             ) : (
               <span className="text-slate-500 tracking-wide uppercase text-[10px]">
                 [{t('titleOverdriveLocked')}]
@@ -436,7 +429,8 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
       className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/82 backdrop-blur-[3px] p-3 select-none"
       data-testid="pause-overlay"
     >
-      <div className="w-full max-w-xs max-h-[92%] overflow-y-auto sb-scroll sb-modal-frame sb-chamfer-lg sb-corner-marks p-5 sm:p-6 text-center">
+      <TacticalModalFrame maxWidthClass="max-w-sm" accent="amber">
+        <div className="overflow-y-auto sb-scroll p-5 sm:p-6 text-center">
         <div className="font-telemetry text-[10px] tracking-[0.24em] text-amber-400 uppercase mb-1">
           {t('pauseTag')}
         </div>
@@ -445,32 +439,24 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
         </h2>
 
         <div className="flex flex-col gap-2">
-          <button
-            type="button"
-            tabIndex={-1}
-            data-testid="pause-resume-btn"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onResume();
-            }}
-            className="w-full py-2.5 sb-btn-primary sb-chamfer-sm font-display font-extrabold text-sm tracking-[0.14em] uppercase cursor-pointer"
+          <TacticalActionButton
+            variant="primary"
+            dataTestId="pause-resume-btn"
+            onClick={onResume}
+            className="w-full py-2 text-sm"
           >
             {t('pauseResume')}
-          </button>
+          </TacticalActionButton>
           {onOpenSkillTree && (
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="pause-skills-btn"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onOpenSkillTree();
-              }}
-              className="w-full py-2 sb-btn-tactical sb-plate-accent sb-chamfer-sm text-amber-300 font-display font-bold text-xs tracking-[0.12em] uppercase cursor-pointer"
+            <TacticalActionButton
+              variant="tactical"
+              dataTestId="pause-skills-btn"
+              onClick={onOpenSkillTree}
+              className="w-full py-1.5 text-amber-300 text-xs"
             >
               {t('skillsTitle')}
               {unspentSkillPoints > 0 ? ` (+${unspentSkillPoints} SP)` : ''}
-            </button>
+            </TacticalActionButton>
           )}
           <button
             type="button"
@@ -544,7 +530,8 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
             {t('pauseAbandon')}
           </button>
         </div>
-      </div>
+        </div>
+      </TacticalModalFrame>
     </div>
   );
 };
@@ -589,7 +576,11 @@ export const RunSummaryOverlay: React.FC<RunSummaryOverlayProps> = ({
       className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/84 backdrop-blur-[3px] px-3 py-2 select-none"
       data-testid="run-summary-overlay"
     >
-      <div className="w-full max-w-xl max-h-[94%] overflow-y-auto sb-scroll sb-modal-frame sb-chamfer-lg sb-corner-marks p-4 sm:p-5">
+      <TacticalModalFrame
+        maxWidthClass="max-w-xl"
+        accent={summary.outcome === 'VICTORY' ? 'emerald' : summary.outcome === 'EXTRACTION' ? 'amber' : 'rose'}
+      >
+        <div className="overflow-y-auto sb-scroll p-4 sm:p-5">
         <div className="flex items-center justify-between border-b border-slate-700/60 pb-3 mb-3">
           <div>
             <div className="font-telemetry text-[10px] uppercase tracking-[0.2em] text-amber-400">
@@ -705,46 +696,35 @@ export const RunSummaryOverlay: React.FC<RunSummaryOverlayProps> = ({
         )}
 
         <div className="flex flex-col gap-2">
-          <button
-            type="button"
-            tabIndex={-1}
-            data-testid="summary-open-tree-btn"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onOpenUpgradeTree();
-            }}
-            className="w-full py-2.5 sb-btn-primary sb-chamfer-sm font-display font-extrabold text-sm tracking-[0.14em] uppercase cursor-pointer"
+          <TacticalActionButton
+            variant="primary"
+            dataTestId="summary-open-tree-btn"
+            onClick={onOpenUpgradeTree}
+            className="w-full py-2 text-sm"
           >
             {t('titleResearchLattice', { count: hud.unlockedNodes })}
-          </button>
+          </TacticalActionButton>
 
           <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="summary-next-run-btn"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onLaunchNextRun();
-              }}
-              className="py-2 sb-btn-tactical sb-plate-cyan sb-chamfer-sm text-sky-300 font-display font-bold text-xs tracking-[0.1em] uppercase cursor-pointer"
+            <TacticalActionButton
+              variant="tactical"
+              dataTestId="summary-next-run-btn"
+              onClick={onLaunchNextRun}
+              className="py-1.5 text-sky-300 text-xs"
             >
               {t('summaryNextRun')} (#{summary.runNumber + 1})
-            </button>
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onReturnToTitle();
-              }}
-              className="py-2 sb-btn-tactical sb-chamfer-sm font-display font-semibold text-xs tracking-[0.1em] uppercase cursor-pointer"
+            </TacticalActionButton>
+            <TacticalActionButton
+              variant="tactical"
+              onClick={onReturnToTitle}
+              className="py-1.5 text-xs"
             >
               {t('summaryReturnTitle')}
-            </button>
+            </TacticalActionButton>
           </div>
         </div>
-      </div>
+        </div>
+      </TacticalModalFrame>
     </div>
   );
 };
