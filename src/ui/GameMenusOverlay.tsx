@@ -55,10 +55,10 @@ interface GameMenusOverlayProps {
 }
 
 const CODEX_ENEMIES: Array<{ arch: NodeArchetype; color: string; role: string }> = [
-  { arch: 'square', color: '#FB7185', role: 'Swarm Packet — rushes Core in packs; cleared efficiently by Pulse/Chain.' },
-  { arch: 'hex', color: '#EA580C', role: 'Armored Bastion — 4 flat Armor; weak to Rail Dart Pierce or Corruption shred.' },
-  { arch: 'gold', color: '#F59E0B', role: 'Shard Harvester — flees cursor and siphons dropped shards before warping away.' },
-  { arch: 'corruptor', color: '#F43F5E', role: 'Corruptor Spire — orbits AEGIS-9 at 255px firing interceptable Void Bolts & 3.2s drain tethers.' },
+  { arch: 'square', color: '#FB7185', role: 'Void Raider — arrives in Galaga crescent formations firing plasma volleys and launching curving swoop-and-return bombing runs.' },
+  { arch: 'hex', color: '#EA580C', role: 'Armored Bastion — heavy V-wedge vanguard with 4 flat Armor firing twin plasma salvos; weak to Rail Pierce or Corruption shred.' },
+  { arch: 'gold', color: '#F59E0B', role: 'Shard Harvester — agile skirmisher that siphons dropped Shards and weaves around your scanner reticle.' },
+  { arch: 'corruptor', color: '#F43F5E', role: 'Void Sniper — patrols outer orbital lanes (560-720px), projecting a 1.4s crimson lock-on laser before firing a high-velocity Void Lance (Shock interrupts!).' },
   { arch: 'elite_aegis', color: '#E11D48', role: 'Aegis Warden — Stage 3 Elite leading escort wings with -40% damage aura; opens Extraction on defeat.' },
   { arch: 'elite_vortex', color: '#D946EF', role: 'Vortex Warden — Stage 5 Elite sweeping figure-8 lanes with plasma volleys and inward wave pull.' },
   { arch: 'boss_nullifier', color: '#FB7185', role: 'Nullifier Sovereign — 3-phase Sector Boss with Void Bolt salvos, Galaga wings, Crimson Lance, and Shield/Exposed windows.' },
@@ -135,12 +135,13 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
 
   return (
     <div
-      className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 backdrop-blur-[2px] p-2 sm:p-4 select-none"
+      className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/86 backdrop-blur-[3px] p-2 sm:p-4 select-none"
       data-testid={`modal-${menu}`}
+      onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="w-full max-w-2xl max-h-[94%] flex flex-col rounded-xl border border-[var(--sb-accent)]/35 bg-[var(--sb-surface)] shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-4 sm:px-5 py-2.5 sm:py-3 border-b border-[var(--sb-border)] bg-[var(--sb-bg)]">
-          <h2 className="text-sm sm:text-base font-bold font-mono tracking-wide text-[var(--sb-accent)]">
+      <div className="w-full max-w-2xl max-h-[94%] flex flex-col sb-modal-frame sb-chamfer-lg sb-corner-marks overflow-hidden">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-2.5 sm:py-3 border-b border-slate-700/70 bg-slate-950/85">
+          <h2 className="font-display text-sm sm:text-base font-extrabold tracking-[0.14em] uppercase text-amber-400">
             {menuTitle[menu]}
           </h2>
           <button
@@ -151,7 +152,7 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
               e.currentTarget.blur();
               onClose();
             }}
-            className="px-3 py-1.5 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-accent)]/60 text-xs font-mono text-[var(--sb-text-secondary)] hover:text-[var(--sb-text)] cursor-pointer"
+            className="sb-btn-tactical sb-chamfer-sm px-3 py-1 font-display text-[11px] font-bold tracking-wider uppercase cursor-pointer"
           >
             {t('menuClose')}
           </button>
@@ -442,16 +443,20 @@ export const GameMenusOverlay: React.FC<GameMenusOverlayProps> = ({
           {menu === 'controls' && (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="p-3 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)]/80">
-                  <div className="text-[var(--sb-accent)] font-mono font-bold mb-1">ANDROID TOUCH &amp; DRAG</div>
-                  <p className="text-[var(--sb-text-secondary)] leading-relaxed">
-                    Drag anywhere to aim &amp; vacuum shards. Keep pressing the screen or hold the bottom-right OVERCLOCK pad to charge (+28% magnet pull) and continuously fire Overclock Pulses.
+                <div className="p-3 sb-plate sb-chamfer-sm">
+                  <div className="text-amber-400 font-display text-xs font-bold tracking-wider uppercase mb-1">
+                    DEEP VOID CAMERA &amp; RADAR
+                  </div>
+                  <p className="text-slate-300 font-ui leading-relaxed">
+                    Pan across the 3200×1800 sector with <strong>WASD / Arrow keys</strong>, <strong>Right/Middle-Click Drag</strong>, screen-edge scroll, or by clicking/dragging the <strong>Sector Radar</strong>. Scroll wheel zooms (0.4x–2.0x); press <strong>C</strong> or <strong>Home</strong> to snap back to AEGIS-9.
                   </p>
                 </div>
-                <div className="p-3 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)]/80">
-                  <div className="text-[var(--sb-accent)] font-mono font-bold mb-1">DESKTOP MOUSE / KEYS 1–3</div>
-                  <p className="text-[var(--sb-text-secondary)] leading-relaxed">
-                    Mouse aims; Left-Click or Space fires (and holds) Overclock Pulse. Keys 1–3 pick cards; F opens Fusion Lab.
+                <div className="p-3 sb-plate sb-chamfer-sm">
+                  <div className="text-sky-300 font-display text-xs font-bold tracking-wider uppercase mb-1">
+                    COMBAT, SKILLS &amp; TOUCH
+                  </div>
+                  <p className="text-slate-300 font-ui leading-relaxed">
+                    Mouse aims &amp; vacuums Shards (XP); Left-Click or Space fires/holds Overclock Pulse. Keys <strong>1–3</strong> pick level cards; <strong>K</strong> opens Skill Tree; <strong>F</strong> opens Fusion Lab. On touch, drag to aim and pinch to zoom.
                   </p>
                 </div>
               </div>

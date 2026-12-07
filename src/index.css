@@ -2,27 +2,34 @@
 
 :root {
   color-scheme: dark;
-  --sb-bg: #0e0f11;
-  --sb-surface: #151619;
-  --sb-surface-alt: #1b1c20;
-  --sb-elevated: #222429;
-  --sb-border: #2d3036;
-  --sb-border-strong: rgba(244, 244, 245, 0.26);
-  --sb-border-accent: rgba(245, 158, 11, 0.45);
-  --sb-text: #f4f4f5;
-  --sb-text-secondary: #d4d4d8;
-  --sb-text-muted: #a1a1aa;
+  --sb-bg: #090c11;
+  --sb-surface: #10151e;
+  --sb-surface-alt: #161d29;
+  --sb-elevated: #1d2636;
+  --sb-border: rgba(148, 163, 184, 0.24);
+  --sb-border-strong: rgba(226, 232, 240, 0.34);
+  --sb-border-accent: rgba(245, 158, 11, 0.56);
+  --sb-text: #f1f5f9;
+  --sb-text-secondary: #cbd5e1;
+  --sb-text-muted: #8492a6;
   --sb-accent: #f59e0b;
   --sb-accent-hover: #fbbf24;
-  --sb-accent-soft: rgba(245, 158, 11, 0.14);
-  --sb-accent-contrast: #111214;
-  --sb-secondary: #e4e4e7;
-  --sb-secondary-soft: rgba(245, 158, 11, 0.14);
+  --sb-accent-soft: rgba(245, 158, 11, 0.16);
+  --sb-accent-contrast: #0b0e14;
+  --sb-secondary: #38bdf8;
+  --sb-secondary-soft: rgba(56, 189, 248, 0.14);
   --sb-danger: #f43f5e;
   --sb-success: #10b981;
   --sb-purple: #c084fc;
-  --sb-scroll-thumb: rgba(245, 158, 11, 0.34);
-  --sb-scroll-track: rgba(24, 24, 27, 0.72);
+  --sb-scroll-thumb: rgba(245, 158, 11, 0.38);
+  --sb-scroll-track: rgba(15, 20, 30, 0.8);
+  --sb-font-display: 'Oxanium', 'Chakra Petch', ui-sans-serif, system-ui, sans-serif;
+  --sb-font-ui: 'Chakra Petch', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --sb-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+  /* Optional Google Flow Custom UI Chrome Layer Hooks (auto-layered if populated) */
+  --sb-chrome-plate: none;
+  --sb-chrome-radar: none;
+  --sb-chrome-socket: none;
 }
 
 html,
@@ -39,7 +46,20 @@ body,
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
   user-select: none;
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--sb-font-ui);
+}
+
+.font-display {
+  font-family: var(--sb-font-display);
+}
+
+.font-ui {
+  font-family: var(--sb-font-ui);
+}
+
+.font-telemetry {
+  font-family: var(--sb-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .sb-stage-touch {
@@ -49,6 +69,248 @@ body,
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Hard-Sci-Fi Orbital Command 45-degree Chamfered Titanium Surfaces (in components layer so Tailwind utilities always win) */
+@layer components {
+.sb-chamfer-sm {
+  clip-path: polygon(
+    7px 0,
+    100% 0,
+    100% calc(100% - 7px),
+    calc(100% - 7px) 100%,
+    0 100%,
+    0 7px
+  );
+}
+
+.sb-chamfer {
+  clip-path: polygon(
+    11px 0,
+    100% 0,
+    100% calc(100% - 11px),
+    calc(100% - 11px) 100%,
+    0 100%,
+    0 11px
+  );
+}
+
+.sb-chamfer-lg {
+  clip-path: polygon(
+    16px 0,
+    100% 0,
+    100% calc(100% - 16px),
+    calc(100% - 16px) 100%,
+    0 100%,
+    0 16px
+  );
+}
+
+.sb-chamfer-top {
+  clip-path: polygon(
+    10px 0,
+    calc(100% - 10px) 0,
+    100% 10px,
+    100% 100%,
+    0 100%,
+    0 10px
+  );
+}
+
+.sb-chamfer-bottom {
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 10px),
+    calc(100% - 10px) 100%,
+    10px 100%,
+    0 calc(100% - 10px)
+  );
+}
+
+/* Brushed dark titanium tactical HUD plate with specular top edge + optional Flow chrome */
+.sb-plate {
+  position: relative;
+  background-color: rgba(12, 17, 26, 0.88);
+  background-image:
+    var(--sb-chrome-plate),
+    linear-gradient(180deg, rgba(30, 41, 59, 0.42) 0%, rgba(11, 15, 23, 0.92) 48%, rgba(8, 11, 18, 0.96) 100%);
+  background-size: 100% 100%, 100% 100%;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  box-shadow:
+    inset 0 1px 0 rgba(226, 232, 240, 0.14),
+    inset 0 -1px 0 rgba(2, 6, 23, 0.8),
+    0 8px 24px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+}
+
+.sb-plate-accent {
+  border-color: rgba(245, 158, 11, 0.52);
+  box-shadow:
+    inset 0 1px 0 rgba(251, 191, 36, 0.28),
+    inset 0 -1px 0 rgba(2, 6, 23, 0.85),
+    0 0 18px rgba(245, 158, 11, 0.14),
+    0 8px 24px rgba(0, 0, 0, 0.58);
+}
+
+.sb-plate-cyan {
+  border-color: rgba(56, 189, 248, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(125, 211, 252, 0.24),
+    inset 0 -1px 0 rgba(2, 6, 23, 0.85),
+    0 0 16px rgba(56, 189, 248, 0.12),
+    0 8px 22px rgba(0, 0, 0, 0.56);
+}
+
+.sb-plate-danger {
+  border-color: rgba(244, 63, 94, 0.72);
+  background-image:
+    linear-gradient(180deg, rgba(76, 15, 29, 0.88) 0%, rgba(28, 8, 15, 0.95) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(251, 113, 133, 0.32),
+    0 0 22px rgba(244, 63, 94, 0.26);
+}
+
+.sb-modal-frame {
+  position: relative;
+  background-color: rgba(11, 15, 23, 0.96);
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(245, 158, 11, 0.08), transparent 55%),
+    linear-gradient(180deg, rgba(22, 30, 44, 0.96) 0%, rgba(10, 14, 21, 0.98) 100%);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(251, 191, 36, 0.25),
+    inset 0 0 0 1px rgba(148, 163, 184, 0.1),
+    0 24px 64px rgba(0, 0, 0, 0.82);
+}
+
+.sb-tech-grid {
+  background-image:
+    linear-gradient(rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.sb-weapon-socket {
+  position: relative;
+  background-color: rgba(13, 18, 28, 0.9);
+  background-image:
+    var(--sb-chrome-socket),
+    linear-gradient(180deg, rgba(30, 41, 59, 0.36) 0%, rgba(9, 13, 21, 0.94) 100%);
+  background-size: 100% 100%, 100% 100%;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  box-shadow:
+    inset 0 1px 0 rgba(226, 232, 240, 0.12),
+    0 4px 14px rgba(0, 0, 0, 0.48);
+}
+
+.sb-weapon-socket-empty {
+  background: rgba(10, 14, 22, 0.62);
+  border: 1px dashed rgba(148, 163, 184, 0.22);
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.45);
+}
+
+.sb-btn-primary {
+  background: linear-gradient(180deg, #fbbf24 0%, #f59e0b 55%, #d97706 100%);
+  color: #0b0e14;
+  border: 1px solid rgba(254, 243, 199, 0.65);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 0 22px rgba(245, 158, 11, 0.32),
+    0 6px 16px rgba(0, 0, 0, 0.45);
+  transition: transform 120ms ease, filter 120ms ease, box-shadow 120ms ease;
+}
+
+.sb-btn-primary:hover {
+  filter: brightness(1.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.58),
+    0 0 28px rgba(245, 158, 11, 0.48),
+    0 8px 20px rgba(0, 0, 0, 0.55);
+}
+
+.sb-btn-primary:active {
+  transform: translateY(1px);
+}
+
+.sb-btn-tactical {
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.82) 0%, rgba(15, 23, 36, 0.94) 100%);
+  color: var(--sb-text-secondary);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: inset 0 1px 0 rgba(226, 232, 240, 0.12);
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.sb-btn-tactical:hover {
+  border-color: rgba(245, 158, 11, 0.58);
+  color: var(--sb-text);
+  box-shadow:
+    inset 0 1px 0 rgba(251, 191, 36, 0.2),
+    0 0 14px rgba(245, 158, 11, 0.14);
+}
+
+.sb-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, rgba(26, 35, 50, 0.88) 0%, rgba(12, 17, 26, 0.95) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  color: var(--sb-text-secondary);
+  box-shadow: inset 0 1px 0 rgba(226, 232, 240, 0.12);
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease, box-shadow 120ms ease;
+}
+
+.sb-icon-btn:hover {
+  border-color: rgba(245, 158, 11, 0.65);
+  color: #fbbf24;
+  box-shadow:
+    inset 0 1px 0 rgba(251, 191, 36, 0.25),
+    0 0 12px rgba(245, 158, 11, 0.18);
+}
+
+/* Subtle corner reticles for Hero & Modal headers */
+.sb-corner-marks::before,
+.sb-corner-marks::after {
+  content: '';
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+}
+
+.sb-corner-marks::before {
+  top: 4px;
+  left: 4px;
+  border-top: 1.5px solid rgba(245, 158, 11, 0.65);
+  border-left: 1.5px solid rgba(245, 158, 11, 0.65);
+}
+
+.sb-corner-marks::after {
+  bottom: 4px;
+  right: 4px;
+  border-bottom: 1.5px solid rgba(56, 189, 248, 0.55);
+  border-right: 1.5px solid rgba(56, 189, 248, 0.55);
+}
+}
+
+/* Subtle tactical pulse ring for unspent SP & alerts */
+@keyframes sb-telemetry-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.42), inset 0 1px 0 rgba(251, 191, 36, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 18px 2px rgba(245, 158, 11, 0.52), inset 0 1px 0 rgba(254, 243, 199, 0.5);
+  }
+}
+
+.sb-pulse-alert {
+  animation: sb-telemetry-pulse 1.9s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-pulse-alert {
+    animation: none;
+  }
 }
 
 /* Custom crisp theme-aware scrollbars */
@@ -63,7 +325,7 @@ body,
 
 .sb-scroll::-webkit-scrollbar-thumb {
   background: var(--sb-scroll-thumb);
-  border-radius: 3px;
+  border-radius: 2px;
 }
 
 .sb-scroll::-webkit-scrollbar-thumb:hover {

@@ -2,7 +2,7 @@ import { kindNumToAssetSlot } from '../assets/assetPackRegistry';
 import { sharedWeaponComposer } from '../assets/layeredWeaponComposer';
 import type { SpriteAtlasLoader } from '../assets/spriteAtlasLoader';
 import { renderDecorations } from '../decorations/decorationRenderer';
-import { isWorldPointInView, worldToScreen } from '../engine/cameraController';
+import { CAMERA_MIN_ZOOM, isWorldPointInView, worldToScreen } from '../engine/cameraController';
 import { getThemeDefinition } from '../themes/themeRegistry';
 import { rgbToRgbaCss } from '../utils/color';
 import {
@@ -24,13 +24,13 @@ export class CanvasOverlayRenderer {
   private readonly camViewScratch = { x: 0, y: 0, zoom: 1 };
   private readonly screenPtScratch = { x: 0, y: 0 };
 
-  constructor(dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1)) {
-    this.dpr = Math.max(0.75, Math.min(2, dpr));
+  constructor(dpr = Math.min(2.5, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1)) {
+    this.dpr = Math.max(0.75, Math.min(2.5, dpr));
   }
 
-  /** Dynamically updates backing DPR without recreating the overlay canvas instance. */
+  /** Dynamically updates backing DPR (supports up to 2.5x SSAA supersampling). */
   setDpr(nextDpr: number): void {
-    const clamped = Math.max(0.75, Math.min(2, nextDpr));
+    const clamped = Math.max(0.75, Math.min(2.5, nextDpr));
     if (Math.abs(clamped - this.dpr) > 1e-3) {
       this.dpr = clamped;
       this.backdropCache.invalidate();
@@ -57,12 +57,14 @@ export class CanvasOverlayRenderer {
     this.animTimeSec += dt;
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.clearRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
 
     const useSprites = options.artMode === 'nanobanana_sprites' && Boolean(spriteAtlas);
     const showDecor = options.showDecorations !== false && Boolean(options.decorations?.length);
     const theme = getThemeDefinition(options.themeId);
-    const camZoom = Math.max(0.45, frame.cameraZoom || 1);
+    const camZoom = Math.max(CAMERA_MIN_ZOOM, frame.cameraZoom || 1);
     this.camViewScratch.x = frame.cameraX;
     this.camViewScratch.y = frame.cameraY;
     this.camViewScratch.zoom = camZoom;
@@ -208,8 +210,17 @@ export class CanvasOverlayRenderer {
     }
 
     if (useSprites && spriteAtlas) {
-      // Shards (128px mip for crisp 2.0x zoom crystal detail)
-      const shardImg = spriteAtlas.getDrawable('data_shard', 128);
+      const pickMipForSize = (worldSize: number): 64 | 128 | 256 | undefined => {
+        const screenPx = worldSize * camZoom * this.dpr;
+        if (screenPx > 210) return undefined;
+        if (screenPx > 104) return 256;
+        if (screenPx > 48) return 128;
+        return 64;
+      };
+
+      // Shards (dynamic zoom+SSAA mip for crisp faceted crystal detail at every zoom)
+      const shardBucket = pickMipForSize(28);
+      const shardImg = spriteAtlas.getDrawable('data_shard', shardBucket);
       if (shardImg) {
         const shards = frame.shards;
         for (let i = 0; i < shards.count; i++) {
@@ -225,7 +236,8 @@ export class CanvasOverlayRenderer {
         }
       }
 
-      // Projectiles, Mines & Enemy Void Bolts (64px mip)
+      // Projectiles, Mines & Enemy Void Bolts (dynamic zoom+SSAA mip)
+      const projBucket = pickMipForSize(30);
       for (let i = 0; i < projs.count; i++) {
         const px = projs.x[i];
         const py = projs.y[i];
@@ -236,7 +248,7 @@ export class CanvasOverlayRenderer {
             : projs.ptype[i] === 3
               ? 'void_bolt'
               : 'rail_dart';
-        const pImg = spriteAtlas.getDrawable(pSlot, 128);
+        const pImg = spriteAtlas.getDrawable(pSlot, projBucket);
         if (!pImg) continue;
         const size = projs.ptype[i] === 1 ? 30 : projs.ptype[i] === 3 ? 26 : 28;
         ctx.save();
@@ -246,7 +258,7 @@ export class CanvasOverlayRenderer {
         ctx.restore();
       }
 
-      // Nodes (128px mip), Core & Boss (256px)
+      // Nodes, Core & Boss (dynamic supersampled mip pyramid: 64 -> 128 -> 256 -> 512 full-res)
       const nodesForSprite = frame.nodes;
       for (let i = 0; i < nodesForSprite.count; i++) {
         const nx = nodesForSprite.x[i];
@@ -261,9 +273,7 @@ export class CanvasOverlayRenderer {
         const bucket =
           nodesForSprite.isBoss[i] || nodesForSprite.kind[i] === 5
             ? undefined
-            : nodesForSprite.isElite[i] || nodesForSprite.kind[i] === 3
-              ? 256
-              : 128;
+            : pickMipForSize(size);
         const img = spriteAtlas.getDrawable(slotId, bucket);
         if (!img) continue;
         ctx.save();
@@ -631,35 +641,87 @@ export class CanvasOverlayRenderer {
     bossHex: string
   ): void {
     const nodes = frame.nodes;
-    const pad = 26;
+    const padX = 28;
+    const padTop = 64;
+    const padBot = 58;
     const cx = ARENA_WIDTH * 0.5;
     const cy = ARENA_HEIGHT * 0.5;
-    const maxDx = cx - pad;
-    const maxDy = cy - pad;
+    const maxDx = cx - padX;
+    const maxDyTop = cy - padTop;
+    const maxDyBot = cy - padBot;
+
+    const projectToEdge = (sx: number, sy: number) => {
+      const dx = sx - cx;
+      const dy = sy - cy;
+      const limitY = dy < 0 ? maxDyTop : maxDyBot;
+      const scale = Math.min(maxDx / Math.max(1, Math.abs(dx)), limitY / Math.max(1, Math.abs(dy)));
+      return { ix: cx + dx * scale, iy: cy + dy * scale, ang: Math.atan2(dy, dx) };
+    };
 
     ctx.save();
+
+    // 1. AEGIS-9 Base Home Beacon when player pans away from Core
+    const coreSp = worldToScreen(this.camViewScratch, frame.coreX, frame.coreY, this.screenPtScratch);
+    if (
+      coreSp.x < 12 ||
+      coreSp.x > ARENA_WIDTH - 12 ||
+      coreSp.y < 12 ||
+      coreSp.y > ARENA_HEIGHT - 12
+    ) {
+      const { ix, iy, ang } = projectToEdge(coreSp.x, coreSp.y);
+      ctx.save();
+      ctx.translate(ix, iy);
+      ctx.rotate(ang);
+      ctx.beginPath();
+      ctx.moveTo(11, 0);
+      ctx.lineTo(-7, 7);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(-7, -7);
+      ctx.closePath();
+      ctx.fillStyle = '#38BDF8';
+      ctx.fill();
+      ctx.strokeStyle = '#FDE68A';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.font = '700 9px "Oxanium", ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillText('AEGIS-9', ix - Math.cos(ang) * 26, iy - Math.sin(ang) * 18);
+    }
+
+    // 2. Priority Threat Chevrons (Boss, Elites, Void Snipers + capped Armada ticks)
+    let swarmTicksShown = 0;
     for (let i = 0; i < nodes.count; i++) {
-      if (nodes.dissolving[i] || nodes.kind[i] === 5) continue;
+      if (nodes.dissolving[i]) continue;
       const isBoss = Boolean(nodes.isBoss[i]);
+      if (nodes.kind[i] === 5 && !isBoss) continue; // Skip AEGIS-9 Core entry
+
       const isElite = Boolean(nodes.isElite[i]);
       const isSniper = Boolean(nodes.isSniper[i]);
-      if (!isBoss && !isElite && !isSniper) continue;
+      const isPriority = isBoss || isElite || isSniper;
+      if (!isPriority && swarmTicksShown >= 8) continue;
 
       const sp = worldToScreen(this.camViewScratch, nodes.x[i], nodes.y[i], this.screenPtScratch);
-      if (sp.x >= 16 && sp.x <= ARENA_WIDTH - 16 && sp.y >= 16 && sp.y <= ARENA_HEIGHT - 16) {
+      if (sp.x >= 18 && sp.x <= ARENA_WIDTH - 18 && sp.y >= 18 && sp.y <= ARENA_HEIGHT - 18) {
         continue;
       }
 
-      const dx = sp.x - cx;
-      const dy = sp.y - cy;
-      const scale = Math.min(maxDx / Math.max(1, Math.abs(dx)), maxDy / Math.max(1, Math.abs(dy)));
-      const ix = cx + dx * scale;
-      const iy = cy + dy * scale;
-      const ang = Math.atan2(dy, dx);
-      const sz = isBoss ? 11 : isElite ? 9 : 7.5;
+      const { ix, iy, ang } = projectToEdge(sp.x, sp.y);
+      const sz = isBoss ? 12 : isElite ? 9.5 : isSniper ? 8.5 : 5.5;
 
       ctx.save();
       ctx.translate(ix, iy);
+      if (isSniper) {
+        const pulse = 0.55 + 0.45 * Math.sin(this.animTimeSec * 14 + i);
+        ctx.beginPath();
+        ctx.arc(0, 0, sz + 4 + pulse * 2.5, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(244, 63, 94, ${0.45 + pulse * 0.45})`;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
       ctx.rotate(ang);
       ctx.beginPath();
       ctx.moveTo(sz, 0);
@@ -667,12 +729,22 @@ export class CanvasOverlayRenderer {
       ctx.lineTo(-sz * 0.35, 0);
       ctx.lineTo(-sz * 0.8, -sz * 0.72);
       ctx.closePath();
-      ctx.fillStyle = isBoss ? bossHex : isSniper ? '#F43F5E' : '#FB923C';
+      ctx.fillStyle = isBoss
+        ? bossHex
+        : isSniper
+          ? '#F43F5E'
+          : isElite
+            ? '#FB923C'
+            : 'rgba(251, 113, 133, 0.72)';
       ctx.fill();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
+      if (isPriority) {
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
       ctx.restore();
+
+      if (!isPriority) swarmTicksShown++;
     }
     ctx.restore();
   }
@@ -798,7 +870,7 @@ export class CanvasOverlayRenderer {
     options: RenderVisualOptions
   ): void {
     const theme = getThemeDefinition(options.themeId);
-    const camZoom = Math.max(0.45, frame.cameraZoom || 1);
+    const camZoom = Math.max(CAMERA_MIN_ZOOM, frame.cameraZoom || 1);
 
     ctx.save();
     ctx.translate(ARENA_WIDTH * 0.5 + frame.shakeX, ARENA_HEIGHT * 0.5 + frame.shakeY);

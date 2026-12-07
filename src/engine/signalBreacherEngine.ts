@@ -66,6 +66,10 @@ import {
 import {
   adjustTargetZoom,
   createDefaultCameraState,
+  panCameraByWorldDelta,
+  recenterCameraOnCore,
+  setCameraAnchor,
+  setCameraPanInput,
   setTargetZoom,
   stepCamera,
   type CameraState,
@@ -106,18 +110,23 @@ import {
   type ShardStepResult,
 } from './shardPool';
 import {
+  MAX_ARMADA_GROUPS,
   MAX_FLIGHT_TRAILS,
   MAX_NODES,
   MAX_PENDING_SPAWNS,
   SNIPER_CHARGE_DUR_SEC,
+  allocateArmadaGroup,
   configurePatternNode,
+  createEmptyArmadaGroupSlot,
   createEmptyNodeSlot,
   createEmptyPendingSpawnSlot,
   fillTelegraphAndTrailSoA,
   queueSquadronSpawns,
   resetNodeFlightState,
+  stepArmadaGroups,
   stepPatternNodeMovement,
   stepPendingSquadSpawns,
+  type ArmadaGroupSlot,
   type NodeSlot,
   type PatternStepOutcome,
   type PendingSquadSpawnSlot,
@@ -290,6 +299,9 @@ export interface HudSnapshot {
   unspentSkillPoints: number;
   tacticalSkillRanks: Record<string, number>;
   cameraZoom: number;
+  cameraX: number;
+  cameraY: number;
+  cameraEdgePanEnabled: boolean;
 }
 
 export interface PersistedEngineState {
@@ -460,6 +472,7 @@ export class SignalBreacherEngine {
   private readonly camera: CameraState = createDefaultCameraState();
   private pointerNormX = 0;
   private pointerNormY = 0;
+  private hasUserPointerMoved = false;
 
   private unspentSkillPoints = 0;
   private tacticalSkillRanks: Record<string, number> = {};
@@ -476,6 +489,7 @@ export class SignalBreacherEngine {
 
   private readonly nodes: NodeSlot[];
   private readonly pendingSpawns: PendingSquadSpawnSlot[];
+  private readonly armadaGroups: ArmadaGroupSlot[];
   private readonly projectiles: ProjectileSlot[];
   private readonly drones: DroneSlot[];
   private readonly beams: ActiveBeamSlot[];
@@ -656,6 +670,9 @@ export class SignalBreacherEngine {
     this.pendingSpawns = Array.from({ length: MAX_PENDING_SPAWNS }, () =>
       createEmptyPendingSpawnSlot()
     );
+    this.armadaGroups = Array.from({ length: MAX_ARMADA_GROUPS }, () =>
+      createEmptyArmadaGroupSlot()
+    );
 
     this.projectiles = Array.from({ length: MAX_PROJECTILES }, () => ({
       active: false,
@@ -777,7 +794,7 @@ export class SignalBreacherEngine {
     this.cursorY = Math.max(0, Math.min(WORLD_HEIGHT, y));
   }
 
-  /** Sets clamped target camera zoom (0.45x - 2.0x). */
+  /** Sets clamped target camera zoom (0.40x - 2.0x). */
   setCameraZoom(nextZoom: number): number {
     return setTargetZoom(this.camera, nextZoom);
   }
@@ -787,10 +804,37 @@ export class SignalBreacherEngine {
     return adjustTargetZoom(this.camera, deltaZoom);
   }
 
-  /** Feeds normalized viewport pointer offset [-1, 1] for feedback-free camera look-ahead pan. */
+  /** Pans camera anchor directly by viewport-pixel drag delta (Right/Middle-click drag). */
+  panCameraByScreenDelta(dxScreen: number, dyScreen: number): void {
+    const z = Math.max(this.camera.minZoom, this.camera.zoom);
+    panCameraByWorldDelta(this.camera, -dxScreen / z, -dyScreen / z);
+  }
+
+  /** Moves camera anchor directly to a world position (Tactical Radar Minimap click/drag). */
+  setCameraAnchor(worldX: number, worldY: number): void {
+    setCameraAnchor(this.camera, worldX, worldY);
+  }
+
+  /** Smoothly snaps the camera anchor back to AEGIS-9 Base Core. */
+  recenterCamera(): void {
+    recenterCameraOnCore(this.camera);
+  }
+
+  /** Sets WASD / Arrow keyboard pan axes in [-1, 1]. */
+  setCameraPanInput(dx: number, dy: number): void {
+    setCameraPanInput(this.camera, dx, dy);
+  }
+
+  /** Enables or disables cursor border edge-scroll panning. */
+  setCameraEdgePanEnabled(enabled: boolean): void {
+    this.camera.edgePanEnabled = enabled;
+  }
+
+  /** Feeds normalized viewport pointer offset [-1, 1] for look-ahead & smooth edge pan. */
   setNormalizedPointerOffset(normX: number, normY: number): void {
     this.pointerNormX = normX;
     this.pointerNormY = normY;
+    this.hasUserPointerMoved = true;
   }
 
   /** Returns live camera state for screen<->world coordinate projection. */
@@ -1112,6 +1156,10 @@ export class SignalBreacherEngine {
     for (let i = 0; i < MAX_PENDING_SPAWNS; i++) {
       this.pendingSpawns[i].active = false;
     }
+    for (let i = 0; i < MAX_ARMADA_GROUPS; i++) {
+      this.armadaGroups[i].active = false;
+      this.armadaGroups[i].memberCount = 0;
+    }
     for (let i = 0; i < MAX_PROJECTILES; i++) {
       this.projectiles[i].active = false;
     }
@@ -1217,8 +1265,12 @@ export class SignalBreacherEngine {
     this.companionTimer = 0.25;
 
     this.recordCodexDiscovery('operators', this.currentOperator.id, this.currentOperator.name);
+    recenterCameraOnCore(this.camera);
+    this.hasUserPointerMoved = false;
+    this.pointerNormX = 0;
+    this.pointerNormY = 0;
 
-    // Launch opening Galaga scout wing + 1 Shard Harvester
+    // Launch opening Galaga / Astro-Avenger vanguard armada + flanking harvester escort
     this.spawnSquadronWave(1);
     this.spawnPerimeterEnemy('gold');
 
@@ -1233,6 +1285,8 @@ export class SignalBreacherEngine {
     this.pendingReplacementOffer = null;
     this.pendingStoryBeat = null;
     this.phase = RunPhase.Title;
+    recenterCameraOnCore(this.camera);
+    this.hasUserPointerMoved = false;
     this.seedAmbientTitleNodes();
   }
 
@@ -1280,9 +1334,25 @@ export class SignalBreacherEngine {
     const edge = Math.floor(this.nextRng() * 4);
     const baseAngle = this.nextRng() * Math.PI * 2;
     const sweepSide = this.nextRng() < 0.5 ? -1 : 1;
-    queueSquadronSpawns(this.pendingSpawns, template, edge, baseAngle, sweepSide, (item) => {
-      this.spawnSquadronMember(item);
-    });
+    const groupId = allocateArmadaGroup(
+      this.armadaGroups,
+      baseAngle,
+      template.formRadius,
+      sweepSide,
+      template.holdDurSec,
+      this.nextRng() * Math.PI * 2
+    );
+    queueSquadronSpawns(
+      this.pendingSpawns,
+      template,
+      edge,
+      baseAngle,
+      sweepSide,
+      (item) => {
+        this.spawnSquadronMember(item);
+      },
+      groupId
+    );
   }
 
   private spawnSquadronMember(item: PendingSquadSpawnSlot): number {
@@ -1297,18 +1367,32 @@ export class SignalBreacherEngine {
       item.formRadius,
       item.sweepSide,
       item.entryDurSec,
-      item.holdDurSec
+      item.holdDurSec,
+      item.armadaGroupId,
+      item.slotAngleOffset,
+      item.slotRadialOffset
     );
     const stageNum = this.getStageNumber();
-    if (slot.archetype === 'square' && stageNum >= 2 && this.nextRng() < 0.38) {
-      slot.canShoot = true;
-      slot.boltCooldown = 2.6 + this.nextRng() * 1.4;
+    if (slot.archetype === 'square') {
+      // Active Plasma Gunners right from Sector 1 (rhythmic Galaga / Astro-Avenger volleys!)
+      const isGunner =
+        stageNum <= 1
+          ? item.memberIndex % 2 === 0 || this.nextRng() < 0.55
+          : this.nextRng() < 0.78;
+      if (isGunner) {
+        slot.canShoot = true;
+        slot.boltCooldown = 1.45 + item.memberIndex * 0.35 + this.nextRng() * 0.85;
+      }
     } else if (slot.archetype === 'hex') {
       slot.canShoot = true;
-      slot.boltCooldown = 3.0 + this.nextRng() * 1.1;
-    } else if (slot.archetype === 'corruptor' && stageNum >= 2 && (item.formRadius >= 580 || this.nextRng() < 0.55)) {
+      slot.boltCooldown = 1.8 + this.nextRng() * 0.9;
+    } else if (
+      slot.archetype === 'corruptor' &&
+      stageNum >= 2 &&
+      (item.formRadius >= 540 || this.nextRng() < 0.6)
+    ) {
       slot.isSniper = true;
-      slot.boltCooldown = 2.2 + this.nextRng() * 1.2;
+      slot.boltCooldown = 2.0 + this.nextRng() * 1.1;
     }
     return idx;
   }
@@ -1317,22 +1401,32 @@ export class SignalBreacherEngine {
     const edge = Math.floor(this.nextRng() * 4);
     const baseAngle = this.nextRng() * Math.PI * 2;
     const sweepSide = this.nextRng() < 0.5 ? -1 : 1;
+    const groupId = allocateArmadaGroup(
+      this.armadaGroups,
+      baseAngle,
+      430,
+      sweepSide,
+      15,
+      this.nextRng() * Math.PI * 2
+    );
     queueSquadronSpawns(
       this.pendingSpawns,
       {
         patternId: 'warden_escort',
+        formationShape: 'escort_arc',
         members: [archetype, 'square', 'square', 'square'],
-        staggerSec: 0.24,
-        entryDurSec: 2.5,
-        holdDurSec: 2.4,
-        formRadius: 380,
+        staggerSec: 0.22,
+        entryDurSec: 2.35,
+        holdDurSec: 15,
+        formRadius: 430,
       },
       edge,
       baseAngle,
       sweepSide,
       (item) => {
         this.spawnSquadronMember(item);
-      }
+      },
+      groupId
     );
   }
 
@@ -1466,10 +1560,10 @@ export class SignalBreacherEngine {
       resetNodeFlightState(slot);
       if (archetype === 'hex') {
         slot.canShoot = true;
-        slot.boltCooldown = 3.4;
-      } else if (archetype === 'square' && this.getStageNumber() >= 2 && this.nextRng() < 0.35) {
+        slot.boltCooldown = 2.4;
+      } else if (archetype === 'square' && this.nextRng() < 0.55) {
         slot.canShoot = true;
-        slot.boltCooldown = 3.2;
+        slot.boltCooldown = 2.4;
       }
 
       if (this.phase === RunPhase.ActiveRun) {
@@ -3647,7 +3741,13 @@ export class SignalBreacherEngine {
 
   step(rawDt: number): void {
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
-    stepCamera(this.camera, this.pointerNormX, this.pointerNormY, dt);
+    stepCamera(
+      this.camera,
+      this.pointerNormX,
+      this.pointerNormY,
+      dt,
+      this.hasUserPointerMoved
+    );
     if (this.coreFlashTimer > 0) this.coreFlashTimer = Math.max(0, this.coreFlashTimer - dt);
 
     for (let i = 0; i < MAX_NODES; i++) {
@@ -3826,6 +3926,15 @@ export class SignalBreacherEngine {
       this.pushAudioEvent({ type: 'paint_lock' });
     }
 
+    // Step coordinated Galaga / Astro-Avenger Armada groups & Fleet Attack Director
+    stepArmadaGroups(
+      this.armadaGroups,
+      this.nodes,
+      this.pendingSpawns,
+      simDt,
+      this.getStageNumber()
+    );
+
     // Step enemy AI, status DoTs, Core collisions, Corruptor tethers, and Boss phases
     this.stepActiveEnemies(simDt);
     if (this.phase !== RunPhase.ActiveRun) return;
@@ -3952,6 +4061,7 @@ export class SignalBreacherEngine {
 
       const outcome = stepPatternNodeMovement(
         node,
+        this.armadaGroups,
         simDt,
         baseSpd,
         slowMult,
@@ -3973,11 +4083,11 @@ export class SignalBreacherEngine {
       }
 
       if (outcome.fireSniperLance) {
-        this.spawnVoidBolts(node.x, node.y, 1, 0, 540, 9, 10, 4.8, '#F43F5E');
+        this.spawnVoidBolts(node.x, node.y, 1, 0, 490, 8, 10, 4.8, '#F43F5E');
         this.pushAudioEvent({ type: 'beam_hum' });
       } else if (outcome.fireBoltCount > 0) {
-        const boltSpd = node.isElite ? 225 : node.archetype === 'hex' ? 215 : 235;
-        const boltDmg = node.archetype === 'hex' ? 5 : 4;
+        const boltSpd = node.isElite ? 225 : node.archetype === 'hex' ? 205 : 215;
+        const boltDmg = node.isElite ? 5 : node.archetype === 'hex' ? 4 : 3;
         this.spawnVoidBolts(
           node.x,
           node.y,
@@ -4484,6 +4594,9 @@ export class SignalBreacherEngine {
       unspentSkillPoints: this.unspentSkillPoints,
       tacticalSkillRanks: { ...this.tacticalSkillRanks },
       cameraZoom: this.camera.zoom,
+      cameraX: this.camera.x,
+      cameraY: this.camera.y,
+      cameraEdgePanEnabled: this.camera.edgePanEnabled,
     };
   }
 

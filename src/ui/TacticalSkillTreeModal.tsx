@@ -35,6 +35,10 @@ const BRANCH_SUB_KEYS: Record<TacticalSkillBranch, keyof TranslationDictionary> 
   recon: 'branchReconSub',
 };
 
+// Fixed normalized percentages for 3 columns x 4 tiers (leaves dedicated left gutter for T1-T4)
+const COL_PCT = [22, 53, 84] as const;
+const TIER_PCT = [13, 38, 63, 87] as const;
+
 function renderSkillGlyph(icon: string, color: string): React.ReactNode {
   switch (icon) {
     case 'SHIELD':
@@ -147,29 +151,71 @@ export const TacticalSkillTreeModal: React.FC<TacticalSkillTreeModalProps> = ({
     if (first) setSelectedId(first.id);
   };
 
+  // Precompute parent -> child circuit trace edges for the active branch
+  const circuitEdges = useMemo(() => {
+    const edges: Array<{
+      key: string;
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      energized: boolean;
+      unlocked: boolean;
+    }> = [];
+    for (const node of branchNodes) {
+      const childUnlocked = isTacticalSkillUnlocked(node.id, ranks);
+      const childRank = Math.max(0, Math.floor(ranks[node.id] ?? 0));
+      const x2 = COL_PCT[node.col] * 6; // 0..600 viewBox X
+      const y2 = TIER_PCT[node.tier - 1] * 4.2; // 0..420 viewBox Y
+      for (const pid of node.parentIds) {
+        const parent = TACTICAL_SKILL_MAP.get(pid);
+        if (!parent || parent.branch !== branch) continue;
+        const parentRank = Math.max(0, Math.floor(ranks[pid] ?? 0));
+        const x1 = COL_PCT[parent.col] * 6;
+        const y1 = TIER_PCT[parent.tier - 1] * 4.2;
+        edges.push({
+          key: `${pid}->${node.id}`,
+          x1,
+          y1,
+          x2,
+          y2,
+          energized: parentRank > 0 && childRank > 0,
+          unlocked: parentRank > 0 && childUnlocked,
+        });
+      }
+    }
+    return edges;
+  }, [branchNodes, branch, ranks]);
+
   return (
     <div
-      className="absolute inset-0 z-40 flex items-center justify-center bg-black/82 backdrop-blur-[2px] p-2 sm:p-4 select-none"
+      className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/86 backdrop-blur-[3px] p-2 sm:p-4 select-none"
       data-testid="tactical-skill-tree-modal"
+      onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="w-full max-w-4xl max-h-[95%] flex flex-col rounded-xl border border-[var(--sb-accent)]/40 bg-[var(--sb-surface)] shadow-2xl overflow-hidden">
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 sm:px-5 py-2.5 border-b border-[var(--sb-border)] bg-[var(--sb-bg)]">
+      <div className="w-full max-w-4xl max-h-[95%] flex flex-col sb-modal-frame sb-chamfer-lg sb-corner-marks overflow-hidden">
+        {/* Aerospace Header Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-b border-slate-700/70 bg-slate-950/85">
           <div className="flex flex-wrap items-center gap-2.5">
             <img
               src="./assets/nanobanana/skill_tree_crest.png"
               alt="Tactical Skill Crest"
-              className="w-7 h-7 object-contain shrink-0 drop-shadow-[0_0_8px_rgba(245,158,11,0.35)]"
+              className="w-7 h-7 object-contain shrink-0 drop-shadow-[0_0_10px_rgba(245,158,11,0.45)]"
             />
-            <h2 className="text-sm sm:text-base font-bold font-mono tracking-wide text-[var(--sb-accent)]">
-              {t('skillsTitle')}
-            </h2>
+            <div>
+              <h2 className="font-display text-sm sm:text-base font-extrabold tracking-[0.14em] uppercase text-amber-400 leading-none">
+                {t('skillsTitle')}
+              </h2>
+              <div className="font-telemetry text-[9px] text-slate-400 tracking-[0.16em] uppercase mt-0.5">
+                NEURAL HARDWARE MATRIX · 4 BRANCHES · 28 NODES
+              </div>
+            </div>
             <span
               data-testid="skills-sp-badge"
-              className={`px-2.5 py-0.5 rounded-full font-mono text-xs font-bold tabular-nums border ${
+              className={`sb-chamfer-sm px-2.5 py-0.5 font-telemetry text-xs font-bold tabular-nums border ${
                 unspentSkillPoints > 0
-                  ? 'border-amber-400 bg-amber-500/20 text-amber-200 animate-pulse'
-                  : 'border-[var(--sb-border)] bg-[var(--sb-surface-alt)] text-[var(--sb-text-muted)]'
+                  ? 'border-amber-400 bg-amber-500/20 text-amber-200 sb-pulse-alert'
+                  : 'border-slate-700 bg-slate-900 text-slate-400'
               }`}
             >
               {t('skillsUnspent', { sp: unspentSkillPoints })}
@@ -184,14 +230,14 @@ export const TacticalSkillTreeModal: React.FC<TacticalSkillTreeModalProps> = ({
               e.currentTarget.blur();
               onClose();
             }}
-            className="px-3 py-1 rounded border border-[var(--sb-border)] bg-[var(--sb-surface-alt)] hover:border-[var(--sb-accent)] text-xs font-mono text-[var(--sb-text-secondary)] hover:text-[var(--sb-text)] cursor-pointer"
+            className="sb-btn-tactical sb-chamfer-sm px-3 py-1 font-display text-[11px] font-bold tracking-[0.12em] uppercase cursor-pointer"
           >
             {t('menuClose')}
           </button>
         </div>
 
-        {/* Branch Tabs */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 px-3 sm:px-4 py-2 border-b border-[var(--sb-border)] bg-[var(--sb-surface-alt)]/70">
+        {/* Chamfered Branch Selector Tabs */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 px-3 sm:px-4 py-2 border-b border-slate-800 bg-slate-950/60">
           {TACTICAL_SKILL_BRANCHES.map((b) => {
             const active = b.id === branch;
             const spent = countBranchSkillPoints(b.id, ranks);
@@ -205,25 +251,33 @@ export const TacticalSkillTreeModal: React.FC<TacticalSkillTreeModalProps> = ({
                   e.currentTarget.blur();
                   selectBranch(b.id);
                 }}
-                className={`px-2.5 py-1.5 rounded-lg border text-left transition cursor-pointer ${
+                className={`relative sb-chamfer-sm pl-3.5 pr-3 py-1.5 border text-left cursor-pointer ${
                   active
-                    ? 'bg-[var(--sb-surface)] shadow-sm'
-                    : 'border-[var(--sb-border)] bg-[var(--sb-bg)]/70 opacity-80 hover:opacity-100'
+                    ? 'bg-slate-900/95'
+                    : 'bg-slate-950/75 opacity-75 hover:opacity-100'
                 }`}
-                style={active ? { borderColor: b.accentHex } : undefined}
+                style={{
+                  borderColor: active ? b.accentHex : 'rgba(51, 65, 85, 0.72)',
+                }}
               >
+                {active && (
+                  <span
+                    className="pointer-events-none absolute left-0 inset-y-0 w-[3px]"
+                    style={{ backgroundColor: b.accentHex }}
+                  />
+                )}
                 <div className="flex items-center justify-between gap-1">
                   <span
-                    className="font-mono text-xs font-bold"
-                    style={{ color: active ? b.accentHex : 'var(--sb-text)' }}
+                    className="font-display text-xs font-bold tracking-wider uppercase"
+                    style={{ color: active ? b.accentHex : '#e2e8f0' }}
                   >
                     {t(BRANCH_TITLE_KEYS[b.id])}
                   </span>
-                  <span className="font-mono text-[10px] text-[var(--sb-text-muted)] tabular-nums">
+                  <span className="font-telemetry text-[10px] text-slate-400 tabular-nums">
                     {spent} SP
                   </span>
                 </div>
-                <div className="text-[10px] text-[var(--sb-text-muted)] truncate">
+                <div className="font-ui text-[10px] text-slate-400 truncate mt-0.5">
                   {t(BRANCH_SUB_KEYS[b.id])}
                 </div>
               </button>
@@ -231,118 +285,196 @@ export const TacticalSkillTreeModal: React.FC<TacticalSkillTreeModalProps> = ({
           })}
         </div>
 
-        {/* Body: 4-Tier Visual Skill Tree + Clean Inspector */}
+        {/* Body: Wired SVG Circuit Graph + Hard-Sci-Fi Node Inspector */}
         <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
-          <div className="flex-1 min-h-0 overflow-y-auto sb-scroll p-3 sm:p-4 bg-[var(--sb-bg)]/80">
-            <div className="max-w-lg mx-auto space-y-2.5">
-              {([1, 2, 3, 4] as const).map((tier) => {
-                const rowNodes = branchNodes.filter((n) => n.tier === tier);
-                return (
-                  <div key={tier} className="grid grid-cols-3 gap-2 sm:gap-3 items-stretch">
-                    {[0, 1, 2].map((colIdx) => {
-                      const node = rowNodes.find((n) => n.col === colIdx);
-                      if (!node) return <div key={`empty-${tier}-${colIdx}`} />;
-                      const rank = Math.max(0, Math.floor(ranks[node.id] ?? 0));
-                      const maxed = rank >= node.maxRank;
-                      const unlocked = isTacticalSkillUnlocked(node.id, ranks);
-                      const canBuy =
-                        isActiveRun && canUpgradeTacticalSkill(node.id, ranks, unspentSkillPoints);
-                      const selected = selectedNode.id === node.id;
-                      const copy = getLocalizedSkillCopy(locale, node.id);
+          <div className="flex-1 min-h-0 overflow-y-auto sb-scroll p-3 sm:p-4 bg-[#070a10] sb-tech-grid relative">
+            <div className="relative w-full max-w-[590px] h-[380px] sm:h-[420px] mx-auto">
+              {/* Tier Depth Markers */}
+              {([1, 2, 3, 4] as const).map((tier) => (
+                <div
+                  key={`tier-lbl-${tier}`}
+                  style={{ top: `${TIER_PCT[tier - 1]}%` }}
+                  className="pointer-events-none absolute left-0 -translate-y-1/2 font-telemetry text-[9px] text-slate-600 tracking-widest uppercase"
+                >
+                  T{tier}
+                </div>
+              ))}
 
-                      return (
-                        <button
-                          key={node.id}
-                          type="button"
-                          tabIndex={-1}
-                          data-testid={`tactical-skill-node-${node.id}`}
-                          onClick={(e) => {
-                            e.currentTarget.blur();
-                            setSelectedId(node.id);
-                          }}
-                          onDoubleClick={() => {
-                            setSelectedId(node.id);
-                            if (canBuy) onUpgradeSkill(node.id);
-                          }}
-                          className={`relative p-2 sm:p-2.5 rounded-lg border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 ${
-                            selected
-                              ? 'ring-2 ring-white/75 bg-[var(--sb-surface)]'
-                              : unlocked
-                                ? 'bg-[var(--sb-surface-alt)] hover:bg-[var(--sb-elevated)]'
-                                : 'bg-[var(--sb-bg)] opacity-55'
-                          }`}
-                          style={{
-                            borderColor: maxed
+              {/* Orthogonal SVG Circuit Traces Linking Parent -> Child Nodes */}
+              <svg
+                viewBox="0 0 600 420"
+                preserveAspectRatio="none"
+                className="pointer-events-none absolute inset-0 w-full h-full"
+                aria-hidden="true"
+              >
+                {circuitEdges.map((edge) => {
+                  const midY = (edge.y1 + edge.y2) * 0.5;
+                  const pathD = `M ${edge.x1} ${edge.y1} L ${edge.x1} ${midY} L ${edge.x2} ${midY} L ${edge.x2} ${edge.y2}`;
+                  return (
+                    <g key={edge.key}>
+                      {edge.energized && (
+                        <path
+                          d={pathD}
+                          fill="none"
+                          stroke={activeBranchMeta.accentHex}
+                          strokeOpacity="0.32"
+                          strokeWidth="6"
+                          strokeLinejoin="round"
+                        />
+                      )}
+                      <path
+                        d={pathD}
+                        fill="none"
+                        stroke={
+                          edge.energized
+                            ? activeBranchMeta.accentHex
+                            : edge.unlocked
+                              ? '#64748b'
+                              : '#1e293b'
+                        }
+                        strokeWidth={edge.energized ? '2.4' : edge.unlocked ? '1.8' : '1.4'}
+                        strokeDasharray={edge.unlocked || edge.energized ? undefined : '5 5'}
+                        strokeLinejoin="round"
+                      />
+                      <circle
+                        cx={(edge.x1 + edge.x2) * 0.5}
+                        cy={midY}
+                        r={edge.energized ? '3.5' : '2.2'}
+                        fill={
+                          edge.energized
+                            ? activeBranchMeta.accentHex
+                            : edge.unlocked
+                              ? '#94a3b8'
+                              : '#334155'
+                        }
+                      />
+                    </g>
+                  );
+                })}
+              </svg>
+
+              {/* Positioned Chamfered Skill Nodes */}
+              {branchNodes.map((node) => {
+                const rank = Math.max(0, Math.floor(ranks[node.id] ?? 0));
+                const maxed = rank >= node.maxRank;
+                const unlocked = isTacticalSkillUnlocked(node.id, ranks);
+                const canBuy =
+                  isActiveRun && canUpgradeTacticalSkill(node.id, ranks, unspentSkillPoints);
+                const selected = selectedNode.id === node.id;
+                const copy = getLocalizedSkillCopy(locale, node.id);
+
+                return (
+                  <button
+                    key={node.id}
+                    type="button"
+                    tabIndex={-1}
+                    data-testid={`tactical-skill-node-${node.id}`}
+                    style={{
+                      left: `${COL_PCT[node.col]}%`,
+                      top: `${TIER_PCT[node.tier - 1]}%`,
+                      borderColor: maxed
+                        ? '#34D399'
+                        : selected
+                          ? '#F8FAFC'
+                          : canBuy
+                            ? activeBranchMeta.accentHex
+                            : unlocked
+                              ? `${activeBranchMeta.accentHex}66`
+                              : 'rgba(71, 85, 105, 0.55)',
+                      boxShadow: selected
+                        ? `0 0 18px ${activeBranchMeta.glowHex}, inset 0 1px 0 rgba(255,255,255,0.28)`
+                        : maxed
+                          ? '0 0 12px rgba(16,185,129,0.22)'
+                          : undefined,
+                    }}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      setSelectedId(node.id);
+                    }}
+                    onDoubleClick={() => {
+                      setSelectedId(node.id);
+                      if (canBuy) onUpgradeSkill(node.id);
+                    }}
+                    className={`absolute -translate-x-1/2 -translate-y-1/2 w-[144px] sm:w-[162px] sb-chamfer-sm p-2 border text-left transition cursor-pointer flex flex-col gap-1 ${
+                      selected
+                        ? 'bg-slate-900 z-20'
+                        : unlocked
+                          ? 'bg-slate-900/92 hover:bg-slate-800/95 z-10'
+                          : 'bg-slate-950/92 opacity-60 hover:opacity-85 z-10'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <div
+                        className="w-6 h-6 flex items-center justify-center bg-slate-950/90 border border-slate-700/60"
+                        style={
+                          unlocked || maxed
+                            ? { borderColor: `${activeBranchMeta.accentHex}70` }
+                            : undefined
+                        }
+                      >
+                        <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0">
+                          {renderSkillGlyph(
+                            node.icon,
+                            maxed
                               ? '#34D399'
-                              : canBuy
+                              : unlocked
                                 ? activeBranchMeta.accentHex
-                                : unlocked
-                                  ? `${activeBranchMeta.accentHex}66`
-                                  : 'var(--sb-border)',
-                          }}
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0">
-                              {renderSkillGlyph(
-                                node.icon,
-                                maxed
-                                  ? '#34D399'
-                                  : unlocked
-                                    ? activeBranchMeta.accentHex
-                                    : '#71717A'
-                              )}
-                            </svg>
-                            <div className="flex items-center gap-0.5">
-                              {Array.from({ length: node.maxRank }).map((_, pIdx) => (
-                                <span
-                                  key={pIdx}
-                                  className="w-2 h-2 rounded-full border"
-                                  style={{
-                                    borderColor: activeBranchMeta.accentHex,
-                                    backgroundColor:
-                                      pIdx < rank ? activeBranchMeta.accentHex : 'transparent',
-                                  }}
-                                />
-                              ))}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-[11px] sm:text-xs font-bold text-[var(--sb-text)] leading-tight">
-                              {copy.title}
-                            </div>
-                            <div
-                              className="text-[10px] font-mono mt-0.5 truncate"
-                              style={{ color: activeBranchMeta.accentHex }}
-                            >
-                              {node.statBadge}
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
+                                : '#64748b'
+                          )}
+                        </svg>
+                      </div>
+                      <div className="flex items-center gap-[3px]">
+                        {Array.from({ length: node.maxRank }).map((_, pIdx) => (
+                          <span
+                            key={pIdx}
+                            className="w-2 h-2 border"
+                            style={{
+                              borderColor: maxed ? '#34D399' : activeBranchMeta.accentHex,
+                              backgroundColor:
+                                pIdx < rank
+                                  ? maxed
+                                    ? '#34D399'
+                                    : activeBranchMeta.accentHex
+                                  : 'transparent',
+                            }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="font-display text-[11px] font-bold text-slate-100 leading-tight truncate">
+                        {copy.title}
+                      </div>
+                      <div
+                        className="font-telemetry text-[9.5px] mt-0.5 truncate"
+                        style={{ color: maxed ? '#34D399' : activeBranchMeta.accentHex }}
+                      >
+                        {node.statBadge}
+                      </div>
+                    </div>
+                  </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Right / Bottom Concise Node Inspector */}
-          <div className="w-full md:w-72 shrink-0 border-t md:border-t-0 md:border-l border-[var(--sb-border)] bg-[var(--sb-surface)] p-3.5 sm:p-4 flex flex-col justify-between gap-3">
+          {/* Right Hard-Sci-Fi Telemetry Inspector */}
+          <div className="w-full md:w-72 shrink-0 border-t md:border-t-0 md:border-l border-slate-800 bg-slate-950/90 p-3.5 sm:p-4 flex flex-col justify-between gap-3">
             <div className="space-y-2.5">
-              <div className="flex items-center justify-between text-[11px] font-mono">
-                <span style={{ color: activeBranchMeta.accentHex }}>
-                  {t(BRANCH_TITLE_KEYS[branch]).toUpperCase()} · T{selectedNode.tier}
+              <div className="flex items-center justify-between text-[10px] font-telemetry uppercase tracking-wider">
+                <span style={{ color: activeBranchMeta.accentHex }} className="font-bold">
+                  {t(BRANCH_TITLE_KEYS[branch])} · TIER 0{selectedNode.tier}
                 </span>
-                <span className="text-[var(--sb-text-secondary)] tabular-nums">
+                <span className="text-slate-300 tabular-nums">
                   {t('treeRank', { lvl: selectedRank, max: selectedNode.maxRank })}
                 </span>
               </div>
 
               <div className="flex items-center gap-2.5">
                 <div
-                  className="w-9 h-9 rounded-lg border flex items-center justify-center shrink-0"
+                  className="w-10 h-10 sb-chamfer-sm border flex items-center justify-center shrink-0"
                   style={{
-                    borderColor: `${activeBranchMeta.accentHex}70`,
+                    borderColor: `${activeBranchMeta.accentHex}80`,
                     backgroundColor: activeBranchMeta.glowHex,
                   }}
                 >
@@ -350,12 +482,12 @@ export const TacticalSkillTreeModal: React.FC<TacticalSkillTreeModalProps> = ({
                     {renderSkillGlyph(selectedNode.icon, activeBranchMeta.accentHex)}
                   </svg>
                 </div>
-                <div>
-                  <h3 className="text-sm font-bold text-[var(--sb-text)] leading-tight">
+                <div className="min-w-0">
+                  <h3 className="font-display text-sm font-extrabold tracking-wide uppercase text-slate-100 leading-tight">
                     {selectedCopy.title}
                   </h3>
                   <div
-                    className="text-[11px] font-mono font-semibold"
+                    className="font-telemetry text-[11px] font-bold mt-0.5"
                     style={{ color: activeBranchMeta.accentHex }}
                   >
                     {selectedNode.statBadge}
@@ -363,19 +495,21 @@ export const TacticalSkillTreeModal: React.FC<TacticalSkillTreeModalProps> = ({
                 </div>
               </div>
 
-              <p className="text-xs text-[var(--sb-text-secondary)] leading-relaxed p-2.5 rounded-lg border border-[var(--sb-border)] bg-[var(--sb-surface-alt)]">
+              <p className="font-ui text-xs text-slate-300 leading-relaxed p-2.5 sb-plate sb-chamfer-sm">
                 {selectedCopy.desc}
               </p>
 
-              {!selectedUnlocked && selectedNode.minBranchPoints && spentInBranch < selectedNode.minBranchPoints && (
-                <div className="text-[11px] font-mono text-amber-300">
-                  {t('skillsBranchMin', { n: selectedNode.minBranchPoints })} ({spentInBranch}/
-                  {selectedNode.minBranchPoints})
-                </div>
-              )}
+              {!selectedUnlocked &&
+                selectedNode.minBranchPoints &&
+                spentInBranch < selectedNode.minBranchPoints && (
+                  <div className="font-telemetry text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/35 px-2.5 py-1.5">
+                    {t('skillsBranchMin', { n: selectedNode.minBranchPoints })} ({spentInBranch}/
+                    {selectedNode.minBranchPoints})
+                  </div>
+                )}
 
               {!selectedUnlocked && selectedNode.parentIds.length > 0 && (
-                <div className="text-[11px] font-mono text-rose-300">
+                <div className="font-telemetry text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/35 px-2.5 py-1.5">
                   {t('skillsRequires', {
                     name: selectedNode.parentIds
                       .map((pid) => getLocalizedSkillCopy(locale, pid).title)
@@ -387,7 +521,7 @@ export const TacticalSkillTreeModal: React.FC<TacticalSkillTreeModalProps> = ({
 
             <div className="space-y-2">
               {!isActiveRun && (
-                <div className="text-[11px] text-[var(--sb-text-muted)] text-center">
+                <div className="font-ui text-[11px] text-slate-400 text-center">
                   {t('skillsPreviewHint')}
                 </div>
               )}
@@ -400,12 +534,12 @@ export const TacticalSkillTreeModal: React.FC<TacticalSkillTreeModalProps> = ({
                   e.currentTarget.blur();
                   onUpgradeSkill(selectedNode.id);
                 }}
-                className={`w-full py-2 rounded-lg font-bold text-xs font-mono transition cursor-pointer ${
+                className={`w-full py-2.5 sb-chamfer-sm font-display font-extrabold text-xs tracking-[0.14em] uppercase transition ${
                   selectedMaxed
-                    ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 cursor-default'
+                    ? 'bg-emerald-500/18 border border-emerald-400/55 text-emerald-300 cursor-default'
                     : selectedCanBuy
-                      ? 'bg-[var(--sb-accent)] hover:bg-[var(--sb-accent-hover)] text-[var(--sb-accent-contrast)]'
-                      : 'bg-[var(--sb-elevated)] border border-[var(--sb-border)] text-[var(--sb-text-muted)] cursor-not-allowed'
+                      ? 'sb-btn-primary cursor-pointer'
+                      : 'bg-slate-900 border border-slate-700/70 text-slate-500 cursor-not-allowed'
                 }`}
               >
                 {selectedMaxed
