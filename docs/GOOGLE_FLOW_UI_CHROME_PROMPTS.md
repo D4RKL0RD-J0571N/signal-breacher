@@ -1,6 +1,6 @@
-# Signal Breacher — Google Flow Custom UI Chrome Prompts (Optional Upgrade Pack)
+# Signal Breacher — Google Flow Custom UI Chrome Prompts (Integrated in `v2.6.0`)
 
-Signal Breacher's Hard-Sci-Fi Orbital Command UI already runs at 100% crisp vector/CSS resolution using brushed titanium gradients and 45° chamfered bezels. To add bespoke hand-crafted metallic textures matching your 17 NanoBanana ship/core sprites, generate any of these 4 plates in **Google Flow** and drop the alpha-keyed PNGs into `public/assets/ui/` (wired via CSS hooks `--sb-chrome-plate`, `--sb-chrome-radar`, `--sb-chrome-socket` in `src/index.css`).
+> **Status (`v2.6.0`):** All 4 bespoke brushed-titanium plates have been generated in Google Flow, alpha-keyed (including transparent hollow center windows on `ui_radar_bezel.png` and clean edges on all 4), optimized into `public/assets/ui/*.png`, and wired live into the **AEGIS-9 Core Hull Bridge**, **Sector Radar Minimap**, **Weapon Hardpoint Bays**, and **Winged Sovereign Boss Crown**. Keep these prompts as style reference for future expansions or remakes.
 
 > **Style Anchor (shared across all 4 prompts):** Hard-sci-fi military orbital command UI chrome (*Homeworld 3* / *Everspace 2* / *Halo UNSC*), machined dark brushed gunmetal titanium (`#10151e` to `#1d2636`), crisp 45-degree chamfered corner bevels, hairline amber (`#f59e0b`) and orbital cyan (`#38bdf8`) micro-trim accents, flat orthographic front-on game UI asset isolated on pure solid `#000000` black background, zero text, zero numbers, zero letters, ultra-clean edges.
 
