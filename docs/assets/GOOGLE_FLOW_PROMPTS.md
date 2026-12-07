@@ -1,7 +1,11 @@
 # Signal Breacher v2.0 — Google Flow Art & Audio Asset Prompt Pack
 
-> Signal Breacher works out-of-the-box via procedural vector layers in [`LayeredWeaponComposer`](../../src/assets/layeredWeaponComposer.ts) and synthesized Web Audio in [`SynthAudio`](../../src/audio/synthAudio.ts).  
-> Whenever you generate custom PNGs or MP3s in **Google Flow** (Image Flow / Audio Flow), drop them at the exact paths below — no code changes required.
+> [!IMPORTANT]
+> **Asset Integration Status & Pending Reminder:**
+> - **Images Phase:** **8/8 Modular Weapon Chassis PNGs** (`chassis_*.png`) and **10/10 Mutation Trim Overlay PNGs** (`overlay_mod_*.png`) in `public/assets/nanobanana/weapons/` are converted, chroma-keyed, and active in `LayeredWeaponComposer` and live arena turrets!
+> - **Audio / Music Reminder:** **5 New SFX MP3s** (`public/assets/audio/sfx/`) and optional **Music Flow OST Free-Roam Remixes** (`public/assets/audio/ost/`) are **queued next once all image work is complete**.
+
+> Whenever you generate remaining overlay PNGs or MP3s in **Google Flow** (Image Flow / Audio Flow) or **Music Flow**, drop them at the exact paths below — no code changes required.
 
 ---
 
@@ -14,7 +18,7 @@
 
 ---
 
-## 2. Modular Weapon Chassis PNG Prompts (`chassis_<id>.png`)
+## 2. Modular Weapon Chassis PNG Prompts (`chassis_<id>.png` — ✅ Complete & Active)
 
 Save each file to `public/assets/nanobanana/weapons/chassis_<id>.png`:
 
@@ -31,7 +35,7 @@ Save each file to `public/assets/nanobanana/weapons/chassis_<id>.png`:
 
 ---
 
-## 3. Mutation Trim Overlay PNG Prompts (`overlay_<mod>.png`)
+## 3. Mutation Trim Overlay PNG Prompts (`overlay_<mod>.png` — ✅ Complete & Active)
 
 Save optional rim overlays (corner pips / perimeter attachments aligned to a `512 × 512` ring with pure `#000000` interior) to `public/assets/nanobanana/weapons/overlay_<mod>.png`:
 
@@ -44,13 +48,13 @@ Save optional rim overlays (corner pips / perimeter attachments aligned to a `51
 | `overlay_mod_ricochet.png` | `Top-down four faceted violet deflector bumper plates placed symmetrically on North/South/East/West perimeter borders, hollow pure #000000 black interior, sharp cybernetic silhouette.` |
 | `overlay_mod_detonate.png` | `Top-down heavy reactive armor blast lugs with warning orange vents placed on four corners of a 512x512 frame, hollow pure #000000 black center, zero explosion smoke.` |
 | `overlay_mod_homing.png` | `Top-down micro-radar seeker dish fins at four outer diagonal corners of a 512x512 frame, sky-blue optical sensor lenses, empty pure #000000 black middle.` |
-| `overlay_mod_overcharge.png` | `Top-down high-voltage gold capacitorbus bars bracketing upper and lower edges of a 512x512 square, empty pure #000000 black center, crisp clean outlines.` |
+| `overlay_mod_overcharge.png` | `Top-down high-voltage gold capacitor bus bars bracketing upper and lower edges of a 512x512 square, empty pure #000000 black center, crisp clean outlines.` |
 | `overlay_mod_vacuum.png` | `Top-down curving magenta magnetic gravity collector calipers wrapping left and right outer perimeter borders, open pure #000000 black center.` |
 | `overlay_mod_rapid.png` | `Top-down sleek emerald turbine accelerator vents mounted at upper/lower perimeter corners, empty pure #000000 black center, sharp vector-like metallic finish.` |
 
 ---
 
-## 4. Google Flow Audio / SFX Prompt Pack (`public/assets/audio/sfx/*.mp3`)
+## 4. Google Flow Audio / SFX Prompt Pack (`public/assets/audio/sfx/*.mp3` — ⏳ Reminder Pending)
 
 Save decoded `.mp3` clips (`44.1 kHz` / `48 kHz`, tight leading trim `< 5 ms`, peak normalized to `-1.5 dBFS`, short tails so `AudioAssetBank` stays punchy during bullet-hell waves):
 
